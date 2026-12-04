@@ -191,3 +191,41 @@ main { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .share-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .share-list li.empty { color: var(--muted); border: 0; }
 
+
+/* Executive summary and focused analytical views. */
+.report-title { margin: 0 0 4px; font-size: clamp(24px, 4vw, 36px); line-height: 1.15; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.report-nav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.view-button { font: inherit; font-weight: 600; color: var(--muted); background: transparent; padding: 8px 14px; cursor: pointer; border: 0; border-bottom: 3px solid transparent; }
+.view-button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+.view-button:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.outside-view, #report [hidden] { display: none; }
+.grid > * { min-width: 0; }
+.grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.grid:not(:has(> :not([hidden], .outside-view))) { display: none; }
+.comparison-period { font-size: 13px; color: var(--muted); margin: 0 0 9px; }
+.kpis { grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); }
+.kpis:empty { display: none; }
+.kpi { min-width: 0; padding: 14px 16px; }
+.kpi-label { margin: 0; font-weight: 500; }
+.kpi-value { overflow-wrap: anywhere; }
+.kpi-delta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; }
+.kpi-delta .up { color: var(--good); }
+.kpi-delta .down { color: var(--bad); }
+.panel-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.panel-heading h3 { margin: 0; }
+.panel-heading label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.results-table [aria-sort="descending"] { color: var(--accent); }
+.trend-scroll { overflow-x: auto; }
+.trend { min-width: calc(var(--points, 1) * 62px); padding-top: 6px; }
+.trend-fill { flex-shrink: 1; }
+.fulltext pre { overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .topbar { position: static; }
+  .controls, .custom { min-width: 0; max-width: 100%; }
+  .controls select, .custom input { max-width: 100%; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-value { font-size: clamp(18px, 4.5vw, 22px); }
+  .kpi, .panel, .verdict { padding-inline: 12px; }
+  .view-button { padding-inline: 10px; }
+}

@@ -13,6 +13,12 @@
 
   let token = storage.get(TOKEN_KEY)
   let requestSeq = 0
+  let activeView = 'overview'
+  let activeReport = null
+  const views = Array.from(document.querySelectorAll('[data-view]'))
+  const panels = Array.from(document.querySelectorAll('[data-report-views]'))
+  const marketingMetrics = new Set(['leads', 'target', 'adSpend', 'cpl'])
+  const salesMetrics = new Set(['leads', 'target', 'sales', 'revenue', 'payments', 'leadToSale'])
   // Set when the page was opened by a share link: read-only view of one project, no login.
   let shareToken = null
   const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -176,56 +182,129 @@
     $(listId).replaceChildren(...(items || []).map((text) => el('li', null, text)))
   }
 
+  function numeric(value) {
+    return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
+  }
+
+  function shortDate(value) {
+    return String(value || '').split('-').reverse().join('.')
+  }
+
+  function comparisonDelta(card) {
+    if (!numeric(card.value) || !numeric(card.previous)) return null
+    if (card.unit === '%') {
+      const value = Math.round((Number(card.value) - Number(card.previous)) * 10) / 10
+      return { value, unit: ' п. п.' }
+    }
+    if (!numeric(card.deltaPct) || Number(card.previous) <= 0) return null
+    if (Number(card.previous) < 10 && !card.unit) return null
+    return { value: Number(card.deltaPct), unit: '%' }
+  }
+
   function renderKpis(report) {
     const container = $('kpis')
     container.replaceChildren()
-    const cards = (report.comparison || []).slice()
-    const seen = new Set(cards.map((card) => card.label.toLowerCase()))
-    // Cards from the report template that have no period comparison are shown without a delta.
-    for (const card of (report.visual && report.visual.cards) || []) {
-      if (!seen.has(String(card.label).toLowerCase())) cards.push({ label: card.label, value: card.value, unit: card.unit, deltaPct: null, previous: null })
+    // The API currently uses zero as a fallback for several missing aggregate metrics.
+    const comparison = (report.comparison || []).filter(card =>
+      numeric(card.value) && (card.key === 'leads' || Number(card.value) !== 0))
+    const cards = comparison.filter(card =>
+      activeView === 'overview' || (activeView === 'marketing' ? marketingMetrics : salesMetrics).has(card.key))
+    const seen = new Set(comparison.map(card => card.label.toLowerCase()))
+    for (const card of report.visual?.cards || []) {
+      if (!numeric(card.value) || seen.has(String(card.label).toLowerCase())) continue
+      seen.add(String(card.label).toLowerCase())
+      if (activeView === 'overview' || (activeView === 'sales' && /резидент|оплат|продаж|выручк|конверси/iu.test(card.label))) {
+        cards.push(card)
+      }
     }
-    for (const card of cards.slice(0, 8)) {
-      const box = el('div', 'kpi')
-      box.appendChild(el('div', 'kpi-label', card.label))
-      box.appendChild(el('div', 'kpi-value', formatValue(card.value, card.unit)))
-      if (card.previous > 0 && card.previous < 10 && card.deltaPct !== null && card.deltaPct !== undefined) {
-        box.appendChild(el('div', 'kpi-delta', `было ${formatValue(card.previous, card.unit)} · низкая база для сравнения`))
-      } else if (card.deltaPct !== null && card.deltaPct !== undefined) {
-        const good = card.deltaPct === 0 ? null : (card.deltaPct > 0) !== Boolean(card.lowerIsBetter)
-        const delta = el('div', `kpi-delta ${good === null ? '' : good ? 'up' : 'down'}`)
-        delta.textContent = `${card.deltaPct > 0 ? '▲ +' : card.deltaPct < 0 ? '▼ ' : ''}${number.format(card.deltaPct)}% к прошлому периоду`
-        box.appendChild(delta)
-      } else if (card.previous !== null && card.previous !== undefined) {
-        box.appendChild(el('div', 'kpi-delta', `было ${formatValue(card.previous, card.unit)}`))
+    const visible = cards.slice(0, 8)
+    const previous = report.previousPeriod
+    const caption = $('comparison-period')
+    caption.hidden = !previous?.from || !previous?.to || !visible.some(card => numeric(card.previous) && Number(card.previous) > 0)
+    caption.textContent = caption.hidden ? '' : `База сравнения: ${shortDate(previous.from)} – ${shortDate(previous.to)}`
+
+    for (const card of visible) {
+      const box = el('article', 'kpi')
+      const label = card.key === 'payments' && card.unit === '₽' ? 'Сумма оплат' : card.label
+      box.append(el('h2', 'kpi-label', label), el('div', 'kpi-value', formatValue(card.value, card.unit)))
+      if (numeric(card.previous) && Number(card.previous) > 0) {
+        const delta = comparisonDelta(card)
+        const note = el('div', 'kpi-delta')
+        if (delta) {
+          const meaningful = card.key !== 'adSpend' && delta.value !== 0
+          const good = (delta.value > 0) !== Boolean(card.lowerIsBetter)
+          note.appendChild(el('strong', meaningful ? good ? 'up' : 'down' : '',
+            `${delta.value > 0 ? '+' : ''}${number.format(delta.value)}${delta.unit}`))
+        }
+        note.appendChild(el('span', null, `Было: ${formatValue(card.previous, card.unit)}`))
+        box.appendChild(note)
       }
       container.appendChild(box)
     }
+  }
+
+  function conversion(item) {
+    return numeric(item.outcomes) && Number(item.leads) > 0 ? item.outcomes / item.leads * 100 : null
   }
 
   function renderSourceResults(visual) {
     const items = visual.sourcePerformance || []
     $('source-results-panel').hidden = !items.length
     if (!items.length) return
+    const order = $('source-order')
     const residents = visual.cards?.some(card => card.label === 'Резиденты')
+    const showOutcomes = items.some(item => numeric(item.outcomes))
+    const showAmount = items.some(item => numeric(item.amount))
+    const showConversion = items.some(item => numeric(conversion(item)))
     $('outcome-heading').textContent = residents ? 'Резиденты' : 'Оплаты'
-    const showAmount = items.some(item => item.amount !== null && item.amount !== undefined)
+    $('outcome-heading').hidden = !showOutcomes
+    $('conversion-heading').hidden = !showConversion
     $('amount-heading').hidden = !showAmount
+    order.options[1].textContent = residents ? 'По резидентам' : 'По оплатам'
+    order.options[1].disabled = !showOutcomes
+    order.options[2].disabled = !showAmount
+    order.options[3].disabled = !showConversion
+    if (order.selectedOptions[0]?.disabled) order.value = showOutcomes ? 'outcomes' : 'leads'
+    const headings = { leads: 'leads-heading', outcomes: 'outcome-heading', amount: 'amount-heading', conversion: 'conversion-heading' }
+    for (const [key, id] of Object.entries(headings)) {
+      if (key === order.value) $(id).setAttribute('aria-sort', 'descending')
+      else $(id).removeAttribute('aria-sort')
+    }
+    const value = item => order.value === 'conversion' ? conversion(item) : item[order.value]
+    const score = item => numeric(value(item)) ? Number(value(item)) : -Infinity
+    const sorted = items.slice().sort((a, b) => score(b) - score(a) || sourceLabel(a.label).localeCompare(sourceLabel(b.label), 'ru'))
     const body = $('source-results')
     body.replaceChildren()
-    for (const item of items) {
+    for (const item of sorted) {
       const row = el('tr')
       const name = el('th', null, sourceLabel(item.label))
+      name.scope = 'row'
       name.title = item.label
-      row.appendChild(name)
-      row.appendChild(el('td', null, formatValue(item.leads)))
-      row.appendChild(el('td', null, item.outcomes == null ? '—' : formatValue(item.outcomes)))
-      row.appendChild(el('td', null, item.outcomes == null || !item.leads ? '—' : formatValue(item.outcomes / item.leads * 100, '%')))
-      const amount = el('td', null, item.amount == null ? '—' : formatValue(item.amount, '₽'))
-      amount.hidden = !showAmount
-      row.appendChild(amount)
+      row.append(name, el('td', null, formatValue(item.leads)))
+      for (const [entry, unit, shown] of [[item.outcomes, '', showOutcomes], [conversion(item), '%', showConversion], [item.amount, '₽', showAmount]]) {
+        const cell = el('td', null, formatValue(entry, unit))
+        cell.hidden = !shown
+        row.appendChild(cell)
+      }
       body.appendChild(row)
     }
+  }
+
+  function setView(view) {
+    activeView = view
+    if (!activeReport) return
+    for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view))
+    for (const panel of panels) panel.classList.toggle('outside-view', !panel.dataset.reportViews.split(' ').includes(view))
+    renderKpis(activeReport)
+    const empty = !$('kpis').childElementCount && !panels.some(panel =>
+      !panel.hidden && panel.id && !panel.classList.contains('outside-view'))
+    $('view-empty').hidden = !empty
+  }
+
+  function renderPeriod(report) {
+    $('report-title').textContent = report.project.name
+    $('report-title').hidden = false
+    $('period').textContent = [report.direction?.name, report.period.label].filter(Boolean).join(' · ')
   }
 
   function renderPlanFact(items) {
@@ -251,9 +330,12 @@
 
   function renderReport(report) {
     const visual = report.visual || {}
-    $('period').textContent = `${report.project.name}${report.direction ? ' · ' + report.direction.name : ''} · ${report.period.label}`
-    $('verdict').textContent = visual.verdict || (report.text ? report.text.split('\n').slice(2, 4).join(' ') : '')
-    renderKpis(report)
+    activeReport = report
+    renderPeriod(report)
+    $('verdict').textContent = visual.verdict || ''
+    $('verdict-panel').hidden = !$('verdict').textContent
+    $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'
+      : visual.sourcePerformance?.some(item => numeric(item.outcomes)) ? 'outcomes' : 'leads'
     renderSourceResults(visual)
     renderPlanFact(report.planFact)
 
@@ -275,6 +357,7 @@
       $('trend-title').textContent = (visual.trendTitle || 'Динамика') + (visual.weeks.some(w => w.perDay != null) ? ' · высота: заявок в день' : '')
       const trend = $('trend')
       trend.replaceChildren()
+      trend.style.setProperty('--points', visual.weeks.length)
       const max = Math.max(...visual.weeks.map((w) => w.perDay ?? w.value), 1)
       for (const week of visual.weeks) {
         const col = el('div', 'trend-col')
@@ -296,12 +379,17 @@
     renderList('recs-panel', 'recs', visual.recommendations)
     $('text').textContent = (report.text || '').replace(/^(\s+)не указано: /gmu, '$1Статус ЦА не указан: ')
     $('note').textContent = visual.note || ''
+    setView(activeView)
   }
 
   function setState(message) {
     $('state').hidden = !message
     $('state').textContent = message || ''
     $('report').hidden = Boolean(message)
+    if (message) {
+      $('report-title').hidden = true
+      $('period').textContent = ''
+    }
   }
 
   async function loadReport() {
@@ -317,8 +405,8 @@
       const report = await api(`${base}/report?from=${range.from}&to=${range.to}${directionId ? `&directionId=${encodeURIComponent(directionId)}` : ''}`)
       if (seq !== requestSeq) return
       if (!report.entriesCount) {
-        $('period').textContent = `${report.project.name}${report.direction ? ' · ' + report.direction.name : ''} · ${report.period.label}`
         setState('За этот период данных нет. Выберите другой период или загрузите данные через бота.')
+        renderPeriod(report)
         if (report.lastAvailable) {
           const button = el('button', 'btn', `Показать последние данные: ${report.lastAvailable.from} — ${report.lastAvailable.to}`)
           button.type = 'button'
@@ -515,6 +603,10 @@
 
   $('project').addEventListener('change', async () => { $('direction').value = ''; await loadDirections(); loadReport() })
   $('direction').addEventListener('change', loadReport)
+  for (const button of views) button.addEventListener('click', () => setView(button.dataset.view))
+  $('source-order').addEventListener('change', () => {
+    if (activeReport) renderSourceResults(activeReport.visual || {})
+  })
   $('preset').addEventListener('change', () => {
     const custom = $('preset').value === 'custom'
     $('custom').hidden = !custom

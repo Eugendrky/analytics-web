@@ -40,36 +40,56 @@
 
     <section id="dashboard" hidden>
       <div class="shared-banner" id="shared-banner" hidden></div>
+      <h1 class="report-title" id="report-title" hidden></h1>
       <div class="period" id="period"></div>
-      <div class="state" id="state" hidden></div>
+      <div class="state" id="state" role="status" hidden></div>
       <div id="report" hidden>
-        <article class="verdict">
-          <h2>Итог</h2>
+        <div class="report-nav" role="group" aria-label="Раздел отчёта">
+          <button type="button" class="view-button" data-view="overview" aria-pressed="true">Сводка</button>
+          <button type="button" class="view-button" data-view="marketing" aria-pressed="false">Маркетинг</button>
+          <button type="button" class="view-button" data-view="sales" aria-pressed="false">Продажи</button>
+        </div>
+        <section aria-label="Ключевые показатели" id="kpi-section">
+          <p class="comparison-period" id="comparison-period" hidden></p>
+          <div class="kpis" id="kpis"></div>
+        </section>
+        <article class="verdict" id="verdict-panel" data-report-views="overview">
+          <h2>Что важно за период</h2>
           <p id="verdict"></p>
         </article>
-        <div class="kpis" id="kpis"></div>
-        <article class="panel planfact" id="planfact-panel" hidden>
+        <article class="panel planfact" id="planfact-panel" data-report-views="overview" hidden>
           <h3>План / факт</h3>
           <div id="planfact"></div>
         </article>
         <div class="grid">
-          <article class="panel" id="sources-panel"><h3 id="sources-title">Источники</h3><div id="sources"></div></article>
-          <article class="panel" id="secondary-panel" hidden><h3 id="secondary-title"></h3><div id="secondary"></div></article>
-          <article class="panel" id="stages-panel" hidden><h3>Этапы</h3><div id="stages"></div></article>
-          <article class="panel" id="trend-panel" hidden><h3 id="trend-title"></h3><div id="trend" class="trend"></div></article>
+          <article class="panel" id="sources-panel" data-report-views="marketing"><h3 id="sources-title">Источники</h3><div id="sources"></div></article>
+          <article class="panel" id="secondary-panel" data-report-views="marketing sales" hidden><h3 id="secondary-title"></h3><div id="secondary"></div></article>
+          <article class="panel" id="stages-panel" data-report-views="sales" hidden><h3>Этапы</h3><div id="stages"></div></article>
+          <article class="panel" id="trend-panel" data-report-views="overview marketing" hidden><h3 id="trend-title"></h3><div class="trend-scroll"><div id="trend" class="trend"></div></div></article>
         </div>
-        <article class="panel" id="source-results-panel" hidden>
-          <h3 id="source-results-title">Результат по источникам</h3>
-          <div class="table-scroll"><table class="results-table">
-            <thead><tr><th>Источник</th><th>Заявки</th><th id="outcome-heading">Оплаты</th><th>Доля</th><th id="amount-heading">Сумма оплат</th></tr></thead>
+        <article class="panel" id="source-results-panel" data-report-views="marketing sales" hidden>
+          <div class="panel-heading">
+            <h3 id="source-results-title">Результат по источникам</h3>
+            <label for="source-order">Сортировка
+              <select id="source-order">
+                <option value="leads">По заявкам</option>
+                <option value="outcomes">По оплатам</option>
+                <option value="amount">По сумме оплат</option>
+                <option value="conversion">По конверсии</option>
+              </select>
+            </label>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-labelledby="source-results-title"><table class="results-table">
+            <thead><tr><th scope="col">Источник</th><th scope="col" id="leads-heading">Заявки</th><th scope="col" id="outcome-heading">Оплаты</th><th scope="col" id="conversion-heading">Конверсия</th><th scope="col" id="amount-heading">Сумма оплат</th></tr></thead>
             <tbody id="source-results"></tbody>
           </table></div>
         </article>
         <div class="grid">
-          <article class="panel problems" id="problems-panel" hidden><h3>Проблемы</h3><ul id="problems"></ul></article>
-          <article class="panel recommendations" id="recs-panel" hidden><h3>Рекомендации</h3><ul id="recs"></ul></article>
+          <article class="panel problems" id="problems-panel" data-report-views="overview" hidden><h3>Проблемы</h3><ul id="problems"></ul></article>
+          <article class="panel recommendations" id="recs-panel" data-report-views="overview" hidden><h3>Рекомендации</h3><ul id="recs"></ul></article>
         </div>
-        <details class="fulltext">
+        <p class="state" id="view-empty" hidden>За этот период для раздела нет отдельных показателей.</p>
+        <details class="fulltext" data-report-views="overview">
           <summary>Полный текст отчёта, как в боте</summary>
           <pre id="text"></pre>
         </details>
