@@ -364,12 +364,17 @@
     tables.replaceChildren()
     if (!dataset) return
     const caption = $('monthly-sheet-caption')
-    const source = el('a', null, 'Исходная таблица')
-    source.href = dataset.sourceUrl
-    source.target = '_blank'
-    source.rel = 'noopener noreferrer'
-    caption.replaceChildren(source, document.createTextNode(
-      ` · срез на ${shortDate(dataset.asOf)}. Отдельно от CRM; прочерк означает «нет данных».`))
+    const description = `Срез на ${shortDate(dataset.asOf)}. Отдельно от CRM; прочерк означает «нет данных».`
+    caption.replaceChildren()
+    if (dataset.sourceUrl) {
+      const source = el('a', null, 'Исходная таблица')
+      source.href = dataset.sourceUrl
+      source.target = '_blank'
+      source.rel = 'noopener noreferrer'
+      caption.append(source, document.createTextNode(` · ${description}`))
+    } else {
+      caption.textContent = description
+    }
     const { rows, coverageFrom, coverageTo } = dataset
     const hint = `В таблице: ${shortDate(coverageFrom)}–${shortDate(coverageTo)}.`
     $('monthly-sheet-coverage').textContent = [hint,
@@ -573,7 +578,7 @@
     list.replaceChildren(...links.map((link) => {
       const item = el('li')
       const used = link.lastUsedAt ? ` · открывали ${dateFormat.format(new Date(link.lastUsedAt))}` : ''
-      item.appendChild(el('span', null, `до ${dateFormat.format(new Date(link.expiresAt))}${used}`))
+      item.appendChild(el('span', null, `${link.fullReport ? 'Весь отчёт · ' : ''}до ${dateFormat.format(new Date(link.expiresAt))}${used}`))
       const revoke = el('button', 'btn small', 'Отозвать')
       revoke.type = 'button'
       revoke.addEventListener('click', async () => {
@@ -597,6 +602,8 @@
     $('share-title').textContent = `Поделиться отчётом «${select.options[select.selectedIndex].text}»`
     $('share-result').hidden = true
     $('personal-result').hidden = true
+    $('share-full').checked = false
+    $('share-full-option').hidden = activeReport?.project?.id !== select.value || !activeReport.monthlySheet
     shareError(null)
     $('share-modal').hidden = false
     try {
@@ -609,12 +616,14 @@
   async function createShareLink(days) {
     shareError(null)
     try {
-      const { url } = await api(`/projects/${encodeURIComponent($('project').value)}/shares`, { method: 'POST', body: JSON.stringify({ days }) })
-      $('share-url').value = url
+      const fullReport = !$('share-full-option').hidden && $('share-full').checked
+      const result = await api(`/projects/${encodeURIComponent($('project').value)}/shares`, { method: 'POST', body: JSON.stringify({ days, fullReport }) })
+      if (fullReport && result.fullReport !== true) throw new Error('share_scope_unconfirmed')
+      $('share-url').value = result.url
       $('share-result').hidden = false
       await refreshShareList()
     } catch (_) {
-      shareError('Не удалось создать ссылку. Попробуйте ещё раз.')
+      shareError('Не удалось создать ссылку выбранного типа. Попробуйте ещё раз.')
     }
   }
 
@@ -654,6 +663,12 @@
       document.title = `${meta.project.name} — отчёт`
       $('shared-banner').hidden = false
       $('shared-banner').textContent = `Отчёт «${meta.project.name}» открыт по ссылке, только для просмотра. Ссылка действует до ${dateFormat.format(new Date(meta.expiresAt))}.`
+      if (meta.defaultRange) {
+        $('preset').value = 'custom'
+        $('custom').hidden = false
+        $('from').value = meta.defaultRange.from
+        $('to').value = meta.defaultRange.to
+      }
       await loadDirections()
       loadReport()
     } catch (error) {
