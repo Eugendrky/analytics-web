@@ -129,6 +129,7 @@
   function presetRange(preset) {
     const now = new Date()
     const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+    if (preset === 'this_year') return { from: day(new Date(Date.UTC(today.getUTCFullYear(), 0, 1))), to: day(new Date(Date.UTC(today.getUTCFullYear(), 11, 31))) }
     if (preset === 'this_month') return { from: day(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))), to: day(today) }
     if (preset === 'last_month') {
       const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1))
@@ -291,10 +292,13 @@
   }
 
   function setView(view) {
+    if (view === 'monthly' && $('monthly-sheet-tab').hidden) view = 'overview'
     activeView = view
     if (!activeReport) return
     for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view))
     for (const panel of panels) panel.classList.toggle('outside-view', !panel.dataset.reportViews.split(' ').includes(view))
+    $('kpi-section').hidden = view === 'monthly'
+    $('note').hidden = view === 'monthly'
     renderKpis(activeReport)
     const empty = !$('kpis').childElementCount && !panels.some(panel =>
       !panel.hidden && panel.id && !panel.classList.contains('outside-view'))
@@ -328,10 +332,95 @@
     }
   }
 
+  const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const dollars = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD', currencyDisplay: 'symbol', minimumFractionDigits: 2 })
+  const monthlySections = [
+    ['Реклама', [
+      ['total', 'Общий расход', 'usd'],
+      ['clubSpend', 'Реклама клуба: расход', 'usd'], ['clubLeads', 'Заявки на клуб'],
+      ['clubCpl', 'Цена заявки на клуб', 'usd'], ['eventSpend', 'Реклама мероприятий: расход', 'usd'],
+      ['eventLeads', 'Заявки с рекламы мероприятий'], ['eventCpl', 'Цена заявки на мероприятие', 'usd'],
+    ]],
+    ['Мероприятия', [
+      ['offlineRegistrations', 'Очные: регистрации'], ['offlineAttendees', 'Очные: участники'],
+      ['offlineRate', 'Доходимость очных', 'pct'], ['onlineRegistrations', 'Онлайн: регистрации'],
+      ['onlineViewers', 'Онлайн: зрители'],
+    ]],
+    ['Соцсети и Evergreen', [
+      ['smmSpend', 'Расход на соцсети', 'usd'], ['profileVisits', 'Посещения профиля'],
+      ['reach', 'Охват'], ['evergreenSearch', 'Переходы из поиска Evergreen'],
+      ['instagramLinks', 'Переходы по ссылке Instagram'],
+    ]],
+    ['Инвестиционный интерес', [
+      ['investmentContacted', 'В работе'], ['investmentConfirmed', 'Подтвердили интерес'],
+      ['investmentAgents', 'Оказались агентами'],
+    ]],
+  ]
+
+  function renderMonthlySheet(dataset) {
+    $('monthly-sheet-tab').hidden = !dataset
+    $('monthly-sheet-panel').hidden = !dataset
+    const tables = $('monthly-sheet-tables')
+    tables.replaceChildren()
+    if (!dataset) return
+    const caption = $('monthly-sheet-caption')
+    const source = el('a', null, 'Исходная таблица')
+    source.href = dataset.sourceUrl
+    source.target = '_blank'
+    source.rel = 'noopener noreferrer'
+    caption.replaceChildren(source, document.createTextNode(
+      ` · срез на ${shortDate(dataset.asOf)}. Отдельно от CRM; прочерк означает «нет данных».`))
+    const { rows, coverageFrom, coverageTo } = dataset
+    const hint = `В таблице: ${shortDate(coverageFrom)}–${shortDate(coverageTo)}.`
+    $('monthly-sheet-coverage').textContent = [hint,
+      dataset.hasPartial ? 'Месячные суммы не делятся по дням. Показаны только целиком попавшие в выборку периоды.' : '',
+      !rows.length ? 'В выбранном диапазоне нет полного периода из таблицы.' : '',
+    ].filter(Boolean).join(' ')
+    if (!rows.length) return
+    for (const [title, fields] of monthlySections) {
+      if (!fields.some(([key]) => rows.some(row => row[key] != null))) continue
+      const box = el('div', 'table-scroll')
+      box.tabIndex = 0
+      box.setAttribute('role', 'region')
+      box.setAttribute('aria-label', title)
+      const table = el('table', 'results-table')
+      const head = el('thead')
+      const header = el('tr')
+      const metric = el('th', null, 'Показатель')
+      metric.scope = 'col'
+      header.append(metric)
+      for (const row of rows) {
+        const name = el('th', null, monthLabel.format(new Date(row.to)))
+        name.scope = 'col'
+        name.title = `${shortDate(row.from)}–${shortDate(row.to)}`
+        header.append(name)
+      }
+      head.append(header)
+      const body = el('tbody')
+      for (const [key, label, unit] of fields) {
+        const item = el('tr')
+        const heading = el('th', null, label)
+        heading.scope = 'row'
+        item.append(heading)
+        for (const row of rows) {
+          const value = row[key]
+          const shown = value == null ? '—' : unit === 'usd' ? dollars.format(value)
+            : unit === 'pct' ? `${number.format(value)}%` : number.format(value)
+          item.append(el('td', null, shown))
+        }
+        body.append(item)
+      }
+      table.append(el('caption', null, title), head, body)
+      box.append(table)
+      tables.append(box)
+    }
+  }
+
   function renderReport(report) {
     const visual = report.visual || {}
     activeReport = report
     renderPeriod(report)
+    renderMonthlySheet(report.monthlySheet)
     $('verdict').textContent = visual.verdict || ''
     $('verdict-panel').hidden = !$('verdict').textContent
     $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'
@@ -404,7 +493,7 @@
       const directionId = $('direction').value
       const report = await api(`${base}/report?from=${range.from}&to=${range.to}${directionId ? `&directionId=${encodeURIComponent(directionId)}` : ''}`)
       if (seq !== requestSeq) return
-      if (!report.entriesCount) {
+      if (!report.entriesCount && !report.monthlySheet) {
         setState('За этот период данных нет. Выберите другой период или загрузите данные через бота.')
         renderPeriod(report)
         if (report.lastAvailable) {

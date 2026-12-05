@@ -18,6 +18,7 @@
         <option value="90">90 дней</option>
         <option value="this_month">Этот месяц</option>
         <option value="last_month">Прошлый месяц</option>
+        <option value="this_year">Этот год</option>
         <option value="custom">Свой период</option>
       </select>
       <span class="custom" id="custom" hidden>
@@ -48,7 +49,14 @@
           <button type="button" class="view-button" data-view="overview" aria-pressed="true">Сводка</button>
           <button type="button" class="view-button" data-view="marketing" aria-pressed="false">Маркетинг</button>
           <button type="button" class="view-button" data-view="sales" aria-pressed="false">Продажи</button>
+          <button type="button" class="view-button" id="monthly-sheet-tab" data-view="monthly" aria-pressed="false" hidden>По месяцам</button>
         </div>
+        <article class="panel monthly-sheet" id="monthly-sheet-panel" data-report-views="overview monthly" hidden>
+          <h2>VCG Club по месяцам</h2>
+          <p class="muted" id="monthly-sheet-caption"></p>
+          <p class="muted" id="monthly-sheet-coverage"></p>
+          <div id="monthly-sheet-tables"></div>
+        </article>
         <section aria-label="Ключевые показатели" id="kpi-section">
           <p class="comparison-period" id="comparison-period" hidden></p>
           <div class="kpis" id="kpis"></div>

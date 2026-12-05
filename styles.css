@@ -229,3 +229,13 @@ main { max-width: 1100px; margin: 0 auto; padding: 24px; }
   .kpi, .panel, .verdict { padding-inline: 12px; }
   .view-button { padding-inline: 10px; }
 }
+
+.monthly-sheet { margin-bottom: 20px; min-width: 0; }
+.monthly-sheet h2 { margin: 0 0 6px; font-size: 19px; }
+.monthly-sheet p { margin: 5px 0; }
+.monthly-sheet .table-scroll { margin-top: 12px; }
+.monthly-sheet .results-table { min-width: 0; }
+.monthly-sheet th[scope="row"] { min-width: 154px; }
+.monthly-sheet th[scope="col"], .monthly-sheet td { white-space: nowrap; }
+.monthly-sheet caption { text-align: left; font-weight: 650; padding: 8px 0; }
+.monthly-sheet a { color: var(--accent); }
