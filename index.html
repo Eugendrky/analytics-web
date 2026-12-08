@@ -111,9 +111,13 @@
       <button class="modal-close" id="share-close" type="button" aria-label="Закрыть">×</button>
       <h2 id="share-title">Поделиться отчётом</h2>
       <p class="muted">Кто откроет ссылку, увидит отчёт этого проекта только для чтения. Входить через Telegram не нужно.</p>
-      <p class="muted" id="share-full-option" hidden>
-        <label><input id="share-full" type="checkbox"> Весь отчёт, включая «По месяцам»</label><br>
-        Любой, у кого есть ссылка, увидит и помесячные показатели этого проекта.
+      <p class="muted" id="share-scope-option" hidden>
+        <label for="share-scope">Что увидит получатель</label>
+        <select id="share-scope">
+          <option value="" selected disabled>Выберите вид отчёта</option>
+          <option value="full">Весь отчёт, включая «По месяцам»</option>
+          <option value="standard">Обычный отчёт, без «По месяцам»</option>
+        </select>
       </p>
       <div class="share-days">
         <span>Ссылка на</span>
@@ -121,6 +125,7 @@
         <button class="btn" type="button" data-days="7">7 дней</button>
         <button class="btn" type="button" data-days="30">30 дней</button>
       </div>
+      <p class="muted" id="share-result-scope" role="status" hidden></p>
       <div class="copy-row" id="share-result" hidden>
         <input type="text" id="share-url" readonly aria-label="Ссылка">
         <button class="btn primary" type="button" data-copy="share-url">Скопировать</button>
@@ -141,7 +146,7 @@
   </div>
 
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.share-v2.js"></script>
 </body>
 </html>
 
