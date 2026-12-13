@@ -3,7 +3,7 @@
   const TOKEN_KEY = 'analytics_web_token'
   const PROJECT_KEY = 'analytics_web_project'
   const $ = (id) => document.getElementById(id)
-  const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
+  const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
   const storage = {
     get(key) { try { return window.localStorage.getItem(key) } catch (_) { return null } },
@@ -212,10 +212,10 @@
       numeric(card.value) && (card.key === 'leads' || Number(card.value) !== 0))
     const cards = comparison.filter(card =>
       activeView === 'overview' || (activeView === 'marketing' ? marketingMetrics : salesMetrics).has(card.key))
-    const seen = new Set(comparison.map(card => card.label.toLowerCase()))
+    const seen = new Set(comparison.map(card => card.label.toLowerCase() + (card.unit || '')))
     for (const card of report.visual?.cards || []) {
-      if (!numeric(card.value) || seen.has(String(card.label).toLowerCase())) continue
-      seen.add(String(card.label).toLowerCase())
+      if (!numeric(card.value) || seen.has(String(card.label).toLowerCase() + (card.unit || ''))) continue
+      seen.add(String(card.label).toLowerCase() + (card.unit || ''))
       if (activeView === 'overview' || (activeView === 'sales' && /резидент|оплат|продаж|выручк|конверси/iu.test(card.label))) {
         cards.push(card)
       }
@@ -359,14 +359,17 @@
     ]],
   ]
 
-  function renderMonthlySheet(dataset) {
+  function renderMonthlySheet(dataset, imported) {
+    const curated = Boolean(dataset)
+    dataset ||= imported
     $('monthly-sheet-tab').hidden = !dataset
     $('monthly-sheet-panel').hidden = !dataset
     const tables = $('monthly-sheet-tables')
     tables.replaceChildren()
     if (!dataset) return
     const caption = $('monthly-sheet-caption')
-    const description = `Срез на ${shortDate(dataset.asOf)}. Отдельно от CRM; прочерк означает «нет данных».`
+    $('monthly-sheet-panel').querySelector('h2').textContent = curated ? 'VCG Club по месяцам' : 'Загруженные данные по месяцам'
+    const description = !curated ? 'По сохранённым импортам. Прочерк означает отсутствие данных.' : `Срез на ${shortDate(dataset.asOf)}. Отдельно от CRM; прочерк означает «нет данных».`
     caption.replaceChildren()
     if (dataset.sourceUrl) {
       const source = el('a', null, 'Исходная таблица')
@@ -383,8 +386,11 @@
       dataset.hasPartial ? 'Месячные суммы не делятся по дням. Показаны только целиком попавшие в выборку периоды.' : '',
       !rows.length ? 'В выбранном диапазоне нет полного периода из таблицы.' : '',
     ].filter(Boolean).join(' ')
-    if (!rows.length) return
-    for (const [title, fields] of monthlySections) {
+    if (!rows.length && !imported) return
+    const sections = curated ? monthlySections : []
+    const blocks = sections.map(([title, fields]) => [title, fields, dataset.rows])
+    if (imported) blocks.push(['Загруженные данные · отдельно от сводной таблицы', imported.fields, imported.rows])
+    for (const [title, fields, rows] of blocks) {
       if (!fields.some(([key]) => rows.some(row => row[key] != null))) continue
       const box = el('div', 'table-scroll')
       box.tabIndex = 0
@@ -427,7 +433,7 @@
     const visual = report.visual || {}
     activeReport = report
     renderPeriod(report)
-    renderMonthlySheet(report.monthlySheet)
+    renderMonthlySheet(report.monthlySheet, report.importedMonths)
     $('verdict').textContent = visual.verdict || ''
     $('verdict-panel').hidden = !$('verdict').textContent
     $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'
@@ -442,7 +448,7 @@
     $('secondary-panel').hidden = !visual.secondary
     if (visual.secondary) {
       $('secondary-title').textContent = visual.secondary.title
-      renderBars($('secondary'), visual.secondary.items, '₽')
+      renderBars($('secondary'), visual.secondary.items, visual.secondary.unit || '₽')
     }
 
     $('stages-panel').hidden = !(visual.stages && visual.stages.length)
