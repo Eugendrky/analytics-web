@@ -204,6 +204,71 @@
     return { value: Number(card.deltaPct), unit: '%' }
   }
 
+  // The detail request uses the displayed report's scope, not the current
+  // form inputs: users may have changed a filter without rebuilding yet.
+  function calculationButton(node, report, key, label, value, month) {
+    if (!key || shareToken || report?.shared || !report?.project?.id || !report.period) return
+    const button = el('button', 'calc-open')
+    button.type = 'button'
+    button.setAttribute('aria-label', 'Показать расчёт: ' + label + (month ? ', ' + month : ''))
+    button.title = 'Показать расчёт'
+    if (month) {
+      button.textContent = node.textContent
+      node.replaceChildren(button)
+    } else {
+      node.classList.add('calc-card')
+      button.textContent = 'Расчёт'
+      node.append(button)
+    }
+    button.onclick = () => {
+      const dialog = el('dialog','calc-dialog')
+      dialog.setAttribute('aria-label','Расчёт: ' + label)
+      const close = el('button',null,'Закрыть')
+      close.onclick = () => dialog.close()
+      const body = el('div')
+      body.setAttribute('aria-live','polite')
+      dialog.append(close,body)
+      document.body.append(dialog)
+      dialog.onclose = () => dialog.remove()
+      dialog.showModal()
+      async function load(page) {
+        body.replaceChildren(el('p',null,'Загружаю расчёт…'))
+        const query = new URLSearchParams({from:report.period.from,to:report.period.to,calculation:key,page})
+        if (month) query.set('month',month)
+        if (report.direction?.id) query.set('directionId',report.direction.id)
+        try {
+          const info = await api('/projects/' + encodeURIComponent(report.project.id) + '/report?' + query)
+          if (!dialog.open || activeReport !== report) return dialog.remove()
+          if (Math.abs(info.value - value) > 0.000001) {
+            body.textContent = 'Значение изменилось. Обновите отчёт и откройте расчёт снова.'
+            return
+          }
+          body.replaceChildren(el('h2',null,info.heading))
+          if (info.formula) body.append(el('strong',null,info.formula))
+          for (const group of info.groups) body.append(el('p',null,group))
+          const list = el('ul')
+          for (const line of info.lines) list.append(el('li',null,line))
+          body.append(list)
+          if (info.pages > 1) {
+            const nav = el('div','calc-nav')
+            for (const [title,n] of [['Назад',page-1],['Далее',page+1]]) {
+              const b = el('button',null,title)
+              b.disabled = n<0 || n>=info.pages
+              b.onclick = () => load(n)
+              nav.append(b)
+            }
+            nav.append(el('span',null,(page+1)+' / '+info.pages))
+            body.append(nav)
+          }
+          dialog.scrollTop = 0
+        } catch (_) {
+          body.textContent = 'Расчёт недоступен. Проверьте период и обновите отчёт.'
+        }
+      }
+      load(0)
+    }
+  }
+
   function renderKpis(report) {
     const container = $('kpis')
     container.replaceChildren()
@@ -242,6 +307,9 @@
         note.appendChild(el('span', null, `Было: ${formatValue(card.previous, card.unit)}`))
         box.appendChild(note)
       }
+      const extra = { 'Клики':'clicks', 'Показы':'impressions', 'Регистрации':'registrations',
+        'Охват':'reach','Заказы':'orders','Целевые':'target','Платежи':'payments','Бюджет сделок':'deal_budget' }
+      calculationButton(box,report,card.key || extra[card.label],label,card.value)
       container.appendChild(box)
     }
   }
@@ -419,7 +487,11 @@
           const value = row[key]
           const shown = value == null ? '—' : unit === 'usd' ? dollars.format(value)
             : unit === 'pct' ? `${number.format(value)}%` : number.format(value)
-          item.append(el('td', null, shown))
+          const cell = el('td', null, shown)
+          if (rows === imported?.rows && numeric(value)) {
+            calculationButton(cell,activeReport,key,label,value,row.from.slice(0,7))
+          }
+          item.append(cell)
         }
         body.append(item)
       }
