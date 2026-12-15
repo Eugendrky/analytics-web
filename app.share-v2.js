@@ -363,12 +363,15 @@
 
   function setView(view) {
     if (view === 'monthly' && $('monthly-sheet-tab').hidden) view = 'overview'
+    if (view === 'vcg-december' && $('vcg-december-tab').hidden) view = 'overview'
     activeView = view
     if (!activeReport) return
     for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view))
     for (const panel of panels) panel.classList.toggle('outside-view', !panel.dataset.reportViews.split(' ').includes(view))
-    $('kpi-section').hidden = view === 'monthly'
-    $('note').hidden = view === 'monthly'
+    const separate = view === 'monthly' || view === 'vcg-december'
+    $('kpi-section').hidden = separate
+    $('note').hidden = separate
+    document.body.classList.toggle('vcg-december-active', view === 'vcg-december')
     renderKpis(activeReport)
     const empty = !$('kpis').childElementCount && !panels.some(panel =>
       !panel.hidden && panel.id && !panel.classList.contains('outside-view'))
@@ -506,6 +509,9 @@
     activeReport = report
     renderPeriod(report)
     renderMonthlySheet(report.monthlySheet, report.importedMonths)
+    $('vcg-december-tab').hidden = !report.vcgDecember
+    $('vcg-december-panel').hidden = !report.vcgDecember
+    window.VcgDecemberDashboard?.render($('vcg-december-panel'), report.vcgDecember)
     $('verdict').textContent = visual.verdict || ''
     $('verdict-panel').hidden = !$('verdict').textContent
     $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'
@@ -578,7 +584,7 @@
       const directionId = $('direction').value
       const report = await api(`${base}/report?from=${range.from}&to=${range.to}${directionId ? `&directionId=${encodeURIComponent(directionId)}` : ''}`)
       if (seq !== requestSeq) return
-      if (!report.entriesCount && !report.monthlySheet) {
+      if (!report.entriesCount && !report.monthlySheet && !report.vcgDecember) {
         setState('За этот период данных нет. Выберите другой период или загрузите данные через бота.')
         renderPeriod(report)
         if (report.lastAvailable) {

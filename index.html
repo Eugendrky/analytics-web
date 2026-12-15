@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Аналитика проектов</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=vcg-december-1">
   <style>
     .calc-card { position:relative }
     button.calc-open { padding:2px 0; min-height:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; text-decoration:underline dotted; text-underline-offset:4px }
@@ -63,7 +63,9 @@
           <button type="button" class="view-button" data-view="marketing" aria-pressed="false">Маркетинг</button>
           <button type="button" class="view-button" data-view="sales" aria-pressed="false">Продажи</button>
           <button type="button" class="view-button" id="monthly-sheet-tab" data-view="monthly" aria-pressed="false" hidden>По месяцам</button>
+          <button type="button" class="view-button" id="vcg-december-tab" data-view="vcg-december" aria-pressed="false" hidden>VCG Club · декабрь</button>
         </div>
+        <section id="vcg-december-panel" data-report-views="vcg-december" hidden aria-label="Отчёт VCG Club за декабрь"></section>
         <article class="panel monthly-sheet" id="monthly-sheet-panel" data-report-views="overview monthly" hidden>
           <h2>VCG Club по месяцам</h2>
           <p class="muted" id="monthly-sheet-caption"></p>
@@ -159,7 +161,8 @@
   </div>
 
   <script src="config.js"></script>
-  <script src="app.share-v2.js"></script>
+  <script src="vcg-december.js?v=1"></script>
+  <script src="app.share-v2.js?v=vcg-december-1"></script>
 </body>
 </html>
 

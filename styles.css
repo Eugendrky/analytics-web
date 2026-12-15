@@ -239,3 +239,68 @@ main { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .monthly-sheet th[scope="col"], .monthly-sheet td { white-space: nowrap; }
 .monthly-sheet caption { text-align: left; font-weight: 650; padding: 8px 0; }
 .monthly-sheet a { color: var(--accent); }
+
+/* VCG Club: standalone report inside the existing authenticated analytics app. */
+.vcg-december-active main { max-width: 1680px; }
+.vcg-december-active #preset, .vcg-december-active #custom, .vcg-december-active #period, .vcg-december-active #report-title { display: none; }
+#vcg-december-panel {
+  --vcg-ink: #172b3c; --vcg-subtle: #586e7f; --vcg-line: #dce5eb;
+  --vcg-surface: #fff; --vcg-primary: #157972; --vcg-soft: #e8f5f2; --vcg-blue: #729cc4;
+  color: var(--vcg-ink); background: #f0f4f7; border-radius: 16px; padding: 22px;
+  color-scheme: light; font-variant-numeric: tabular-nums;
+}
+#vcg-december-panel[hidden] { display: none; }
+.vcg-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.vcg-heading h2 { font-size: clamp(26px, 3.2vw, 42px); letter-spacing: -.025em; line-height: 1.12; margin: 7px 0; }
+.vcg-heading p { color: var(--vcg-subtle); margin: 0; }
+.vcg-eyebrow { color: var(--vcg-primary); font-size: 13px; font-weight: 750; letter-spacing: .035em; }
+.vcg-badge { border: 1px solid #b6d9d3; border-radius: 999px; padding: 8px 13px; background: var(--vcg-soft); color: #155e5a; font-weight: 650; font-size: 12px; }
+.vcg-box, .vcg-card { background: var(--vcg-surface); border: 1px solid var(--vcg-line); border-radius: 14px; padding: 17px; min-width: 0; }
+.vcg-box h3 { font-size: 19px; line-height: 1.3; margin: 0 0 4px; }
+.vcg-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+.vcg-control { display: grid; gap: 5px; font-size: 13px; font-weight: 650; color: var(--vcg-subtle); }
+.vcg-control input, .vcg-control select { background: #fff; color: var(--vcg-ink); border: 1px solid var(--vcg-line); min-height: 38px; min-width: 130px; }
+.vcg-tz { margin-left: auto !important; text-align: right; }
+.vcg-body { display: grid; gap: 16px; }
+.vcg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.vcg-card { display: flex; flex-direction: column; gap: 7px; }
+.vcg-card h3 { margin: 0; font-size: 14px; line-height: 1.3; }
+.vcg-number { font-size: clamp(24px, 3vw, 36px); letter-spacing: -.035em; line-height: 1.1; color: var(--vcg-ink); }
+.vcg-card .vcg-small { margin-top: auto; }
+.vcg-accent { background: var(--vcg-soft); border-color: #b6d9d3; }
+.vcg-small { font-size: 13px; color: var(--vcg-subtle); margin: 0 0 8px; }
+.vcg-alert, .vcg-empty { background: #fff8e9; border: 1px solid #efdfb9; border-radius: 10px; padding: 12px 15px; color: #795b27; font-size: 14px; }
+.vcg-charts { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; }
+.vcg-bar-row { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(40px, 1.35fr) minmax(30px,auto); align-items: center; gap: 10px; margin-top: 11px; font-size: 13px; }
+.vcg-bar-label { overflow-wrap: anywhere; }
+.vcg-bar-row strong { text-align: right; }
+.vcg-bar-track { height: 9px; background: #e7edf3; border-radius: 99px; overflow: hidden; }
+.vcg-bar-fill { display: block; height: 100%; background: var(--vcg-blue); border-radius: inherit; }
+.vcg-chart-scroll { overflow-x: auto; margin: 8px 0 0; }
+.vcg-chart { display: flex; align-items: stretch; gap: 10px; min-width: min-content; height: 244px; padding: 28px 3px 4px; }
+.vcg-chart-col { display: flex; flex: 1; min-width: 31px; flex-direction: column; align-items: center; gap: 5px; }
+.vcg-chart-space { height: 190px; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--vcg-line); }
+.vcg-chart-fill { width: 80%; max-width: 52px; position: relative; background: var(--vcg-blue); border-radius: 5px 5px 0 0; }
+.vcg-chart-fill span { position: absolute; top: -21px; width: 100%; text-align: center; font-weight: 650; font-size: 12px; }
+.vcg-chart-label { white-space: nowrap; color: var(--vcg-subtle); font-size: 11px; }
+.vcg-table { border-collapse: collapse; width: 100%; min-width: 600px; font-size: 14px; }
+.vcg-table th, .vcg-table td { border-bottom: 1px solid #e8edf2; padding: 10px 12px; text-align: right; }
+.vcg-table thead th { background: #eaf0f5; color: #3d5467; font-size: 12px; }
+.vcg-table th:first-child { text-align: left; }
+.vcg-table tbody th { font-weight: 500; }
+.vcg-marketing-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 10px; margin-top: 12px; }
+.vcg-marketing-grid .vcg-card { padding: 12px; }
+.vcg-marketing-grid .vcg-number { font-size: 24px; }
+@media (max-width: 850px) {
+  .vcg-charts { grid-template-columns: 1fr; }
+  .vcg-tz { margin-left: 0 !important; text-align: left; }
+}
+@media (max-width: 550px) {
+  .vcg-december-active main { padding: 10px; }
+  #vcg-december-panel { padding: 12px; }
+  .vcg-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vcg-marketing-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .vcg-card { padding: 12px; }
+  .vcg-control input, .vcg-control select { min-width: 0; width: 100%; }
+  .vcg-control { flex: 1 1 120px; }
+}
