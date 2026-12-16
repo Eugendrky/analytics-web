@@ -13,6 +13,15 @@
 
   let token = storage.get(TOKEN_KEY)
   let requestSeq = 0
+  let activeView = 'overview'
+  let activeReport = null
+  const views = Array.from(document.querySelectorAll('[data-view]'))
+  const panels = Array.from(document.querySelectorAll('[data-report-views]'))
+  const marketingMetrics = new Set(['leads', 'target', 'adSpend', 'cpl'])
+  const salesMetrics = new Set(['leads', 'target', 'sales', 'revenue', 'payments', 'leadToSale'])
+  // Set when the page was opened by a share link: read-only view of one project, no login.
+  let shareToken = null
+  const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
   function el(tag, className, text) {
     const node = document.createElement(tag)
@@ -29,12 +38,27 @@
     return unit ? `${text} ${unit}` : text
   }
 
+  function sourceLabel(raw) {
+    const names = {
+      osnovateli_media_instagram: 'Инстаграм · Основатели',
+      kuhnya_osnovateley_tg: 'TG «Кухня Основателей»',
+      denis_kutergin: 'Денис Кутергин',
+      eduard_gurinovich: 'Эдуард Гуринович',
+      osnovateli_media_vkgroup: 'ВК · Основатели',
+      osnovateli_tg: 'TG «Основатели»',
+      osnovateli_tg_stories: 'TG «Основатели», истории',
+      kuhnya_osnovateley_tg_stories: 'TG «Кухня Основателей», истории',
+      osnovateley_onlinebot_tg: 'TG · бот «Основатели онлайн»',
+    }
+    return names[raw] || String(raw || '').replaceAll('_', ' ')
+  }
+
   async function api(path, options = {}) {
     const headers = { 'Content-Type': 'application/json' }
-    if (token) headers.Authorization = `Bearer ${token}`
+    if (token && !shareToken) headers.Authorization = `Bearer ${token}`
     const response = await fetch(`${API}/api${path}`, { ...options, headers })
     const body = await response.json().catch(() => ({}))
-    if (response.status === 401 && path !== '/auth/telegram') {
+    if (response.status === 401 && !path.startsWith('/auth/') && !shareToken) {
       logout()
       throw new Error('session_expired')
     }
@@ -105,6 +129,7 @@
   function presetRange(preset) {
     const now = new Date()
     const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+    if (preset === 'this_year') return { from: day(new Date(Date.UTC(today.getUTCFullYear(), 0, 1))), to: day(new Date(Date.UTC(today.getUTCFullYear(), 11, 31))) }
     if (preset === 'this_month') return { from: day(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))), to: day(today) }
     if (preset === 'last_month') {
       const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1))
@@ -128,7 +153,9 @@
     const max = Math.max(...items.map((item) => Number(item.value) || 0), 1)
     for (const item of items) {
       const row = el('div', 'bar')
-      row.appendChild(el('span', 'bar-label', item.label))
+      const label = el('span', 'bar-label', sourceLabel(item.label))
+      label.title = item.label
+      row.appendChild(label)
       const track = el('span', 'bar-track')
       const fill = el('span', 'bar-fill')
       fill.style.width = `${Math.max(2, (Number(item.value) / max) * 100)}%`
@@ -136,6 +163,18 @@
       row.appendChild(track)
       row.appendChild(el('span', 'bar-value', formatValue(item.value, unit)))
       container.appendChild(row)
+      if (item.details?.length) {
+        const details = el('details', 'bar-details')
+        details.appendChild(el('summary', null, `Показать остальные (${item.details.length})`))
+        for (const detail of item.details) {
+          const line = el('div', 'bar-detail')
+          const name = el('span', null, sourceLabel(detail.label))
+          name.title = detail.label
+          line.append(name, el('span', null, formatValue(detail.value, unit)))
+          details.appendChild(line)
+        }
+        container.appendChild(details)
+      }
     }
   }
 
@@ -144,29 +183,132 @@
     $(listId).replaceChildren(...(items || []).map((text) => el('li', null, text)))
   }
 
+  function numeric(value) {
+    return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
+  }
+
+  function shortDate(value) {
+    return String(value || '').split('-').reverse().join('.')
+  }
+
+  function comparisonDelta(card) {
+    if (!numeric(card.value) || !numeric(card.previous)) return null
+    if (card.unit === '%') {
+      const value = Math.round((Number(card.value) - Number(card.previous)) * 10) / 10
+      return { value, unit: ' п. п.' }
+    }
+    if (!numeric(card.deltaPct) || Number(card.previous) <= 0) return null
+    if (Number(card.previous) < 10 && !card.unit) return null
+    return { value: Number(card.deltaPct), unit: '%' }
+  }
+
   function renderKpis(report) {
     const container = $('kpis')
     container.replaceChildren()
-    const cards = (report.comparison || []).slice()
-    const seen = new Set(cards.map((card) => card.label.toLowerCase()))
-    // Cards from the report template that have no period comparison are shown without a delta.
-    for (const card of (report.visual && report.visual.cards) || []) {
-      if (!seen.has(String(card.label).toLowerCase())) cards.push({ label: card.label, value: card.value, unit: card.unit, deltaPct: null, previous: null })
+    // The API currently uses zero as a fallback for several missing aggregate metrics.
+    const comparison = (report.comparison || []).filter(card =>
+      numeric(card.value) && (card.key === 'leads' || Number(card.value) !== 0))
+    const cards = comparison.filter(card =>
+      activeView === 'overview' || (activeView === 'marketing' ? marketingMetrics : salesMetrics).has(card.key))
+    const seen = new Set(comparison.map(card => card.label.toLowerCase()))
+    for (const card of report.visual?.cards || []) {
+      if (!numeric(card.value) || seen.has(String(card.label).toLowerCase())) continue
+      seen.add(String(card.label).toLowerCase())
+      if (activeView === 'overview' || (activeView === 'sales' && /резидент|оплат|продаж|выручк|конверси/iu.test(card.label))) {
+        cards.push(card)
+      }
     }
-    for (const card of cards.slice(0, 8)) {
-      const box = el('div', 'kpi')
-      box.appendChild(el('div', 'kpi-label', card.label))
-      box.appendChild(el('div', 'kpi-value', formatValue(card.value, card.unit)))
-      if (card.deltaPct !== null && card.deltaPct !== undefined) {
-        const good = card.deltaPct === 0 ? null : (card.deltaPct > 0) !== Boolean(card.lowerIsBetter)
-        const delta = el('div', `kpi-delta ${good === null ? '' : good ? 'up' : 'down'}`)
-        delta.textContent = `${card.deltaPct > 0 ? '▲ +' : card.deltaPct < 0 ? '▼ ' : ''}${number.format(card.deltaPct)}% к прошлому периоду`
-        box.appendChild(delta)
-      } else if (card.previous !== null && card.previous !== undefined) {
-        box.appendChild(el('div', 'kpi-delta', `было ${formatValue(card.previous, card.unit)}`))
+    const visible = cards.slice(0, 8)
+    const previous = report.previousPeriod
+    const caption = $('comparison-period')
+    caption.hidden = !previous?.from || !previous?.to || !visible.some(card => numeric(card.previous) && Number(card.previous) > 0)
+    caption.textContent = caption.hidden ? '' : `База сравнения: ${shortDate(previous.from)} – ${shortDate(previous.to)}`
+
+    for (const card of visible) {
+      const box = el('article', 'kpi')
+      const label = card.key === 'payments' && card.unit === '₽' ? 'Сумма оплат' : card.label
+      box.append(el('h2', 'kpi-label', label), el('div', 'kpi-value', formatValue(card.value, card.unit)))
+      if (numeric(card.previous) && Number(card.previous) > 0) {
+        const delta = comparisonDelta(card)
+        const note = el('div', 'kpi-delta')
+        if (delta) {
+          const meaningful = card.key !== 'adSpend' && delta.value !== 0
+          const good = (delta.value > 0) !== Boolean(card.lowerIsBetter)
+          note.appendChild(el('strong', meaningful ? good ? 'up' : 'down' : '',
+            `${delta.value > 0 ? '+' : ''}${number.format(delta.value)}${delta.unit}`))
+        }
+        note.appendChild(el('span', null, `Было: ${formatValue(card.previous, card.unit)}`))
+        box.appendChild(note)
       }
       container.appendChild(box)
     }
+  }
+
+  function conversion(item) {
+    return numeric(item.outcomes) && Number(item.leads) > 0 ? item.outcomes / item.leads * 100 : null
+  }
+
+  function renderSourceResults(visual) {
+    const items = visual.sourcePerformance || []
+    $('source-results-panel').hidden = !items.length
+    if (!items.length) return
+    const order = $('source-order')
+    const residents = visual.cards?.some(card => card.label === 'Резиденты')
+    const showOutcomes = items.some(item => numeric(item.outcomes))
+    const showAmount = items.some(item => numeric(item.amount))
+    const showConversion = items.some(item => numeric(conversion(item)))
+    $('outcome-heading').textContent = residents ? 'Резиденты' : 'Оплаты'
+    $('outcome-heading').hidden = !showOutcomes
+    $('conversion-heading').hidden = !showConversion
+    $('amount-heading').hidden = !showAmount
+    order.options[1].textContent = residents ? 'По резидентам' : 'По оплатам'
+    order.options[1].disabled = !showOutcomes
+    order.options[2].disabled = !showAmount
+    order.options[3].disabled = !showConversion
+    if (order.selectedOptions[0]?.disabled) order.value = showOutcomes ? 'outcomes' : 'leads'
+    const headings = { leads: 'leads-heading', outcomes: 'outcome-heading', amount: 'amount-heading', conversion: 'conversion-heading' }
+    for (const [key, id] of Object.entries(headings)) {
+      if (key === order.value) $(id).setAttribute('aria-sort', 'descending')
+      else $(id).removeAttribute('aria-sort')
+    }
+    const value = item => order.value === 'conversion' ? conversion(item) : item[order.value]
+    const score = item => numeric(value(item)) ? Number(value(item)) : -Infinity
+    const sorted = items.slice().sort((a, b) => score(b) - score(a) || sourceLabel(a.label).localeCompare(sourceLabel(b.label), 'ru'))
+    const body = $('source-results')
+    body.replaceChildren()
+    for (const item of sorted) {
+      const row = el('tr')
+      const name = el('th', null, sourceLabel(item.label))
+      name.scope = 'row'
+      name.title = item.label
+      row.append(name, el('td', null, formatValue(item.leads)))
+      for (const [entry, unit, shown] of [[item.outcomes, '', showOutcomes], [conversion(item), '%', showConversion], [item.amount, '₽', showAmount]]) {
+        const cell = el('td', null, formatValue(entry, unit))
+        cell.hidden = !shown
+        row.appendChild(cell)
+      }
+      body.appendChild(row)
+    }
+  }
+
+  function setView(view) {
+    if (view === 'monthly' && $('monthly-sheet-tab').hidden) view = 'overview'
+    activeView = view
+    if (!activeReport) return
+    for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view))
+    for (const panel of panels) panel.classList.toggle('outside-view', !panel.dataset.reportViews.split(' ').includes(view))
+    $('kpi-section').hidden = view === 'monthly'
+    $('note').hidden = view === 'monthly'
+    renderKpis(activeReport)
+    const empty = !$('kpis').childElementCount && !panels.some(panel =>
+      !panel.hidden && panel.id && !panel.classList.contains('outside-view'))
+    $('view-empty').hidden = !empty
+  }
+
+  function renderPeriod(report) {
+    $('report-title').textContent = report.project.name
+    $('report-title').hidden = false
+    $('period').textContent = [report.direction?.name, report.period.label].filter(Boolean).join(' · ')
   }
 
   function renderPlanFact(items) {
@@ -190,11 +332,105 @@
     }
   }
 
+  const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const dollars = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD', currencyDisplay: 'symbol', minimumFractionDigits: 2 })
+  const monthlySections = [
+    ['Реклама', [
+      ['total', 'Общий расход', 'usd'],
+      ['clubSpend', 'Реклама клуба: расход', 'usd'], ['clubLeads', 'Заявки на клуб'],
+      ['clubCpl', 'Цена заявки на клуб', 'usd'], ['eventSpend', 'Реклама мероприятий: расход', 'usd'],
+      ['eventLeads', 'Заявки с рекламы мероприятий'], ['eventCpl', 'Цена заявки на мероприятие', 'usd'],
+    ]],
+    ['Мероприятия', [
+      ['offlineRegistrations', 'Очные: регистрации'], ['offlineAttendees', 'Очные: участники'],
+      ['offlineRate', 'Доходимость очных', 'pct'], ['onlineRegistrations', 'Онлайн: регистрации'],
+      ['onlineViewers', 'Онлайн: зрители'],
+    ]],
+    ['Соцсети и Evergreen', [
+      ['smmSpend', 'Расход на соцсети', 'usd'], ['profileVisits', 'Посещения профиля'],
+      ['reach', 'Охват'], ['evergreenSearch', 'Переходы из поиска Evergreen'],
+      ['instagramLinks', 'Переходы по ссылке Instagram'],
+    ]],
+    ['Инвестиционный интерес', [
+      ['investmentContacted', 'В работе'], ['investmentConfirmed', 'Подтвердили интерес'],
+      ['investmentAgents', 'Оказались агентами'],
+    ]],
+  ]
+
+  function renderMonthlySheet(dataset) {
+    $('monthly-sheet-tab').hidden = !dataset
+    $('monthly-sheet-panel').hidden = !dataset
+    const tables = $('monthly-sheet-tables')
+    tables.replaceChildren()
+    if (!dataset) return
+    const caption = $('monthly-sheet-caption')
+    const description = `Срез на ${shortDate(dataset.asOf)}. Отдельно от CRM; прочерк означает «нет данных».`
+    caption.replaceChildren()
+    if (dataset.sourceUrl) {
+      const source = el('a', null, 'Исходная таблица')
+      source.href = dataset.sourceUrl
+      source.target = '_blank'
+      source.rel = 'noopener noreferrer'
+      caption.append(source, document.createTextNode(` · ${description}`))
+    } else {
+      caption.textContent = description
+    }
+    const { rows, coverageFrom, coverageTo } = dataset
+    const hint = `В таблице: ${shortDate(coverageFrom)}–${shortDate(coverageTo)}.`
+    $('monthly-sheet-coverage').textContent = [hint,
+      dataset.hasPartial ? 'Месячные суммы не делятся по дням. Показаны только целиком попавшие в выборку периоды.' : '',
+      !rows.length ? 'В выбранном диапазоне нет полного периода из таблицы.' : '',
+    ].filter(Boolean).join(' ')
+    if (!rows.length) return
+    for (const [title, fields] of monthlySections) {
+      if (!fields.some(([key]) => rows.some(row => row[key] != null))) continue
+      const box = el('div', 'table-scroll')
+      box.tabIndex = 0
+      box.setAttribute('role', 'region')
+      box.setAttribute('aria-label', title)
+      const table = el('table', 'results-table')
+      const head = el('thead')
+      const header = el('tr')
+      const metric = el('th', null, 'Показатель')
+      metric.scope = 'col'
+      header.append(metric)
+      for (const row of rows) {
+        const name = el('th', null, monthLabel.format(new Date(row.to)))
+        name.scope = 'col'
+        name.title = `${shortDate(row.from)}–${shortDate(row.to)}`
+        header.append(name)
+      }
+      head.append(header)
+      const body = el('tbody')
+      for (const [key, label, unit] of fields) {
+        const item = el('tr')
+        const heading = el('th', null, label)
+        heading.scope = 'row'
+        item.append(heading)
+        for (const row of rows) {
+          const value = row[key]
+          const shown = value == null ? '—' : unit === 'usd' ? dollars.format(value)
+            : unit === 'pct' ? `${number.format(value)}%` : number.format(value)
+          item.append(el('td', null, shown))
+        }
+        body.append(item)
+      }
+      table.append(el('caption', null, title), head, body)
+      box.append(table)
+      tables.append(box)
+    }
+  }
+
   function renderReport(report) {
     const visual = report.visual || {}
-    $('period').textContent = `${report.project.name} · ${report.period.label}`
-    $('verdict').textContent = visual.verdict || (report.text ? report.text.split('\n').slice(2, 4).join(' ') : '')
-    renderKpis(report)
+    activeReport = report
+    renderPeriod(report)
+    renderMonthlySheet(report.monthlySheet)
+    $('verdict').textContent = visual.verdict || ''
+    $('verdict-panel').hidden = !$('verdict').textContent
+    $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'
+      : visual.sourcePerformance?.some(item => numeric(item.outcomes)) ? 'outcomes' : 'leads'
+    renderSourceResults(visual)
     renderPlanFact(report.planFact)
 
     $('sources-title').textContent = visual.sourceTitle || 'Источники'
@@ -212,54 +448,233 @@
 
     $('trend-panel').hidden = !(visual.weeks && visual.weeks.length)
     if (visual.weeks && visual.weeks.length) {
-      $('trend-title').textContent = visual.trendTitle || 'Динамика'
+      $('trend-title').textContent = (visual.trendTitle || 'Динамика') + (visual.weeks.some(w => w.perDay != null) ? ' · высота: заявок в день' : '')
       const trend = $('trend')
       trend.replaceChildren()
-      const max = Math.max(...visual.weeks.map((w) => w.value), 1)
+      trend.style.setProperty('--points', visual.weeks.length)
+      const max = Math.max(...visual.weeks.map((w) => w.perDay ?? w.value), 1)
       for (const week of visual.weeks) {
         const col = el('div', 'trend-col')
-        col.title = `${week.label}: ${week.value}`
+        const start = week.start || week.label
+        const span = week.end ? `${start} — ${week.end}` : String(week.label)
+        col.title = `${span}: ${week.value}${week.days ? ` · ${number.format(week.perDay)} в день` : ''}`
         const fill = el('span', 'trend-fill')
-        fill.style.height = `${Math.max(3, (week.value / max) * 100)}%`
+        fill.style.height = `${Math.max(3, ((week.perDay ?? week.value) / max) * 100)}%`
         col.appendChild(el('span', 'trend-value', number.format(week.value)))
         col.appendChild(fill)
-        col.appendChild(el('span', 'trend-label', String(week.label).slice(5)))
+        const label = week.end ? `${start.slice(5)}–${week.end.slice(5)}` : String(week.label).slice(5)
+        col.appendChild(el('span', 'trend-label', label))
+        if (week.partial) col.appendChild(el('span', 'trend-partial', 'неполная'))
         trend.appendChild(col)
       }
     }
 
     renderList('problems-panel', 'problems', visual.problems)
     renderList('recs-panel', 'recs', visual.recommendations)
-    $('text').textContent = report.text || ''
+    $('text').textContent = (report.text || '').replace(/^(\s+)не указано: /gmu, '$1Статус ЦА не указан: ')
     $('note').textContent = visual.note || ''
+    setView(activeView)
   }
 
   function setState(message) {
     $('state').hidden = !message
     $('state').textContent = message || ''
     $('report').hidden = Boolean(message)
+    if (message) {
+      $('report-title').hidden = true
+      $('period').textContent = ''
+    }
   }
 
   async function loadReport() {
     const projectId = $('project').value
-    if (!projectId) return
-    storage.set(PROJECT_KEY, projectId)
+    if (!projectId && !shareToken) return
+    if (!shareToken) storage.set(PROJECT_KEY, projectId)
     const range = currentRange()
     const seq = ++requestSeq
     setState('Загружаю отчёт…')
     try {
-      const report = await api(`/projects/${encodeURIComponent(projectId)}/report?from=${range.from}&to=${range.to}`)
+      const base = shareToken ? `/share/${encodeURIComponent(shareToken)}` : `/projects/${encodeURIComponent(projectId)}`
+      const directionId = $('direction').value
+      const report = await api(`${base}/report?from=${range.from}&to=${range.to}${directionId ? `&directionId=${encodeURIComponent(directionId)}` : ''}`)
       if (seq !== requestSeq) return
-      if (!report.entriesCount) {
-        $('period').textContent = `${report.project.name} · ${report.period.label}`
+      if (!report.entriesCount && !report.monthlySheet) {
         setState('За этот период данных нет. Выберите другой период или загрузите данные через бота.')
+        renderPeriod(report)
+        if (report.lastAvailable) {
+          const button = el('button', 'btn', `Показать последние данные: ${report.lastAvailable.from} — ${report.lastAvailable.to}`)
+          button.type = 'button'
+          button.addEventListener('click', () => {
+            $('preset').value = 'custom'
+            $('custom').hidden = false
+            $('from').value = report.lastAvailable.from
+            $('to').value = report.lastAvailable.to
+            loadReport()
+          })
+          $('state').appendChild(button)
+        }
         return
       }
       setState(null)
       renderReport(report)
     } catch (error) {
       if (seq !== requestSeq || error.message === 'session_expired') return
+      if (error.message === 'link_not_found') return setState('Ссылка больше не действует: срок истёк или её отозвали. Попросите новую у того, кто ею поделился.')
       setState(error.message === 'invalid_period' ? 'Проверьте даты периода.' : 'Не удалось загрузить отчёт. Попробуйте обновить страницу.')
+    }
+  }
+
+  async function loadDirections() {
+    const projectId = $('project').value
+    const select = $('direction')
+    const previous = select.value
+    const base = shareToken ? `/share/${encodeURIComponent(shareToken)}` : `/projects/${encodeURIComponent(projectId)}`
+    try {
+      const { directions } = await api(`${base}/directions`)
+      if (!shareToken && $('project').value !== projectId) return
+      const all = el('option', null, 'Все направления')
+      all.value = ''
+      select.replaceChildren(all, ...directions.map(item => {
+        const option = el('option', null, item.name)
+        option.value = item.id
+        return option
+      }))
+      if (directions.some(item => item.id === previous)) select.value = previous
+      select.hidden = !directions.length
+    } catch (_) {
+      select.hidden = true
+      select.value = ''
+    }
+  }
+
+  // ---------- links ----------
+
+  function shareError(message) {
+    $('share-error').hidden = !message
+    $('share-error').textContent = message || ''
+  }
+
+  async function copyField(id, button) {
+    const input = $(id)
+    input.select()
+    try {
+      await navigator.clipboard.writeText(input.value)
+    } catch (_) {
+      document.execCommand('copy')
+    }
+    const label = button.textContent
+    button.textContent = 'Скопировано'
+    setTimeout(() => { button.textContent = label }, 1500)
+  }
+
+  async function refreshShareList() {
+    const list = $('share-list')
+    const projectId = $('project').value
+    const { links } = await api(`/projects/${encodeURIComponent(projectId)}/shares`)
+    if (!links.length) {
+      list.replaceChildren(el('li', 'empty', 'Нет активных ссылок.'))
+      return
+    }
+    list.replaceChildren(...links.map((link) => {
+      const item = el('li')
+      const used = link.lastUsedAt ? ` · открывали ${dateFormat.format(new Date(link.lastUsedAt))}` : ''
+      item.appendChild(el('span', null, `${link.fullReport ? 'Весь отчёт · ' : ''}до ${dateFormat.format(new Date(link.expiresAt))}${used}`))
+      const revoke = el('button', 'btn small', 'Отозвать')
+      revoke.type = 'button'
+      revoke.addEventListener('click', async () => {
+        revoke.disabled = true
+        try {
+          await api(`/shares/${encodeURIComponent(link.id)}`, { method: 'DELETE' })
+          await refreshShareList()
+        } catch (_) {
+          shareError('Не удалось отозвать ссылку. Попробуйте ещё раз.')
+          revoke.disabled = false
+        }
+      })
+      item.appendChild(revoke)
+      return item
+    }))
+  }
+
+  async function openShareDialog() {
+    const select = $('project')
+    if (!select.value) return
+    $('share-title').textContent = `Поделиться отчётом «${select.options[select.selectedIndex].text}»`
+    $('share-result').hidden = true
+    $('personal-result').hidden = true
+    $('share-full').checked = false
+    $('share-full-option').hidden = activeReport?.project?.id !== select.value || !activeReport.monthlySheet
+    shareError(null)
+    $('share-modal').hidden = false
+    try {
+      await refreshShareList()
+    } catch (_) {
+      shareError('Не удалось загрузить список ссылок.')
+    }
+  }
+
+  async function createShareLink(days) {
+    shareError(null)
+    try {
+      const fullReport = !$('share-full-option').hidden && $('share-full').checked
+      const result = await api(`/projects/${encodeURIComponent($('project').value)}/shares`, { method: 'POST', body: JSON.stringify({ days, fullReport }) })
+      if (fullReport && result.fullReport !== true) throw new Error('share_scope_unconfirmed')
+      $('share-url').value = result.url
+      $('share-result').hidden = false
+      await refreshShareList()
+    } catch (_) {
+      shareError('Не удалось создать ссылку выбранного типа. Попробуйте ещё раз.')
+    }
+  }
+
+  async function issuePersonalLink() {
+    shareError(null)
+    try {
+      const { url } = await api('/me/personal-link', { method: 'POST' })
+      $('personal-url').value = url
+      $('personal-result').hidden = false
+    } catch (_) {
+      shareError('Не удалось выпустить ссылку. Попробуйте ещё раз.')
+    }
+  }
+
+  async function loginWithLink(linkToken) {
+    try {
+      const result = await api('/auth/link', { method: 'POST', body: JSON.stringify({ token: linkToken }) })
+      token = result.token
+      storage.set(TOKEN_KEY, token)
+      // Keep the address clean so the permanent link is not left in the tab or shared by accident.
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      start()
+    } catch (_) {
+      showLogin('Эта постоянная ссылка больше не действует. Выпустите новую в боте командой /web или войдите через Telegram.')
+    }
+  }
+
+  async function startShared(linkToken) {
+    shareToken = linkToken
+    $('login').hidden = true
+    $('dashboard').hidden = false
+    $('controls').hidden = false
+    for (const id of ['project', 'share-open', 'user', 'logout']) $(id).hidden = true
+    setState('Открываю отчёт…')
+    try {
+      const meta = await api(`/share/${encodeURIComponent(shareToken)}`)
+      document.title = `${meta.project.name} — отчёт`
+      $('shared-banner').hidden = false
+      $('shared-banner').textContent = `Отчёт «${meta.project.name}» открыт по ссылке, только для просмотра. Ссылка действует до ${dateFormat.format(new Date(meta.expiresAt))}.`
+      if (meta.defaultRange) {
+        $('preset').value = 'custom'
+        $('custom').hidden = false
+        $('from').value = meta.defaultRange.from
+        $('to').value = meta.defaultRange.to
+      }
+      await loadDirections()
+      loadReport()
+    } catch (error) {
+      setState(error.message === 'link_not_found'
+        ? 'Ссылка больше не действует: срок истёк или её отозвали. Попросите новую у того, кто ею поделился.'
+        : 'Сервер недоступен. Если он спал, подождите несколько секунд и обновите страницу.')
     }
   }
 
@@ -283,13 +698,19 @@
       }
       const saved = storage.get(PROJECT_KEY)
       if (saved && projects.some((p) => p.id === saved)) select.value = saved
+      await loadDirections()
       loadReport()
     } catch (error) {
       if (error.message !== 'session_expired') setState('Сервер недоступен. Попробуйте обновить страницу через несколько секунд.')
     }
   }
 
-  $('project').addEventListener('change', loadReport)
+  $('project').addEventListener('change', async () => { $('direction').value = ''; await loadDirections(); loadReport() })
+  $('direction').addEventListener('change', loadReport)
+  for (const button of views) button.addEventListener('click', () => setView(button.dataset.view))
+  $('source-order').addEventListener('change', () => {
+    if (activeReport) renderSourceResults(activeReport.visual || {})
+  })
   $('preset').addEventListener('change', () => {
     const custom = $('preset').value === 'custom'
     $('custom').hidden = !custom
@@ -304,6 +725,23 @@
   $('to').addEventListener('change', loadReport)
   $('logout').addEventListener('click', logout)
 
-  if (token) start()
+  $('share-open').addEventListener('click', openShareDialog)
+  $('share-close').addEventListener('click', () => { $('share-modal').hidden = true })
+  $('share-modal').addEventListener('click', (event) => { if (event.target === $('share-modal')) $('share-modal').hidden = true })
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') $('share-modal').hidden = true })
+  for (const button of document.querySelectorAll('[data-days]')) {
+    button.addEventListener('click', () => createShareLink(Number(button.dataset.days)))
+  }
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', () => copyField(button.dataset.copy, button))
+  }
+  $('personal-issue').addEventListener('click', issuePersonalLink)
+
+  // Tokens come in the URL fragment: #s=… share link, #k=… personal link.
+  const params = new URLSearchParams(window.location.hash.slice(1))
+  if (params.get('s')) startShared(params.get('s'))
+  else if (params.get('k')) loginWithLink(params.get('k'))
+  else if (token) start()
   else showLogin()
 })()
+

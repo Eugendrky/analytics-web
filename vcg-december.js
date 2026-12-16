@@ -1,11 +1,11 @@
 (function (root) {
   'use strict'
-  const statuses = {
+  const statusNames = {
     applied: 'Заявка получена', contact: 'Первичный контакт', questionnaire: 'Анкета заполнена',
     scheduled: 'Назначено интервью', interviewed: 'Проведено интервью', season: 'Вернуться в сезон',
     resident: 'Резидент', investor: 'Инвестор', closed: 'Закрыто', transferred: 'Передано в коммерцию',
   }
-  const sources = { instagram: 'Instagram (ig)', facebook: 'Facebook (fb)', ads: 'Facebook Ads', sendpulse: 'SendPulse', unknown: 'Источник не указан' }
+  const sourceNames = { instagram: 'Instagram (ig)', facebook: 'Facebook (fb)', ads: 'Facebook Ads', sendpulse: 'SendPulse', unknown: 'Источник не указан' }
   const stages = ['questionnaire', 'scheduled', 'interviewed', 'transferred']
   const marketing = [
     ['clubCpl','Цена заявки на клуб','usd'], ['eventCpl','Цена заявки на мероприятие','usd'],
@@ -27,7 +27,19 @@
     const known = values.filter(v => typeof v === 'number' && Number.isFinite(v))
     return { value: known.length ? known.reduce((sum, v) => sum + v, 0) : null, partial: known.length !== values.length }
   }
-  const show = item => fmt(item.value)
+  const show = item => fmt(item?.value)
+  const eventNames = { registered: 'Зарегистрировались', attended: 'Посетили' }
+  // Known keys keep the site's wording; a row the bot found in the tables keeps its own name.
+  function labelMap(data, group, nice) {
+    const found = data.labels?.[group] || {}
+    const keys = [...new Set([...Object.keys(found), ...(data.labels ? [] : Object.keys(nice))])]
+    const fresh = new Set((data.newLabels || []).filter(n => n.group === group).map(n => n.key))
+    return Object.fromEntries(keys.map(key => {
+      const raw = found[key]
+      const name = nice[key] || (typeof raw === 'string' ? raw : raw?.label) || key
+      return [key, fresh.has(key) ? name + ' · новое' : name]
+    }))
+  }
   function groups(rows, granularity) {
     const grouping = new Map()
     for (const row of rows) {
@@ -152,7 +164,7 @@
     box.append(el('strong',null,text))
     return box
   }
-  function sourceList(rows,total) {
+  function sourceList(rows,total,sources) {
     const list=el('div','source-list')
     const head=el('div','source-line source-heading')
     head.append(el('span',null,'Источник'),el('span',null,'Доля заявок'),el('span',null,'Заявки'))
@@ -166,7 +178,7 @@
     }
     return list
   }
-  function marketingPanel(months, key, compare) {
+  function marketingPanel(months, key, compare, extra = {}) {
     const data=months[key]
     const prev=new Date(Date.UTC(+key.slice(0,4),+key.slice(5)-2,1)).toISOString().slice(0,7)
     const previous=compare?months[prev]:null
@@ -175,12 +187,18 @@
     const fields=new Map(marketing.map(([k,label,unit])=>[k,{label,unit}]))
     fields.set('adClubLeads',{label:'Заявки из рекламы клуба'})
     fields.set('adEventLeads',{label:'Заявки из рекламы мероприятий'})
+    for (const [k, item] of Object.entries(extra)) if (!fields.has(k)) fields.set(k, item)
+    const grouped = ['spend','clubSpend','eventSpend','smmSpend','clubLeads','adClubLeads','clubCpl','eventLeads','adEventLeads','eventCpl',
+      'offlineRegistrations','offlineAttendees','offlineRate','onlineRegistrations','onlineViewers','profileVisits','evergreenSearch','instagramLinks',
+      'investmentContacted','investmentConfirmed','investmentAgents']
+    const other = [...fields.keys()].filter(k => !grouped.includes(k))
     for(const [title,keys] of [
       ['Расходы',['spend','clubSpend','eventSpend','smmSpend']],
       ['Заявки и стоимость',['clubLeads','adClubLeads','clubCpl','eventLeads','adEventLeads','eventCpl']],
       ['Мероприятия',['offlineRegistrations','offlineAttendees','offlineRate','onlineRegistrations','onlineViewers']],
       ['Переходы и посещения',['profileVisits','evergreenSearch','instagramLinks']],
-      ['Инвестиционный интерес',['investmentContacted','investmentConfirmed','investmentAgents']]
+      ['Инвестиционный интерес',['investmentContacted','investmentConfirmed','investmentAgents']],
+      ['Другие показатели',other]
     ]) {
       let started=false
       for(const k of keys) {
@@ -195,7 +213,7 @@
           panel.append(head)
         }
         started=true
-        const {label,unit}=fields.get(k)
+        const {label,unit}=fields.get(k) || {label:k}
         const format=n=>n==null?'—':unit==='usd'?'$'+fmt(n):unit==='pct'?fmt(n*100)+'%':fmt(n)
         const max=unit==='pct'?1:previous?Math.max(a||0,b||0,1e-8):Math.max(...Object.values(months).map(m=>m?.[k]||0),1e-8)
         const row=el('div','metric-line metric-data')
@@ -218,15 +236,18 @@
     }
     container.replaceChildren()
     if (!data?.rows?.length) return
-    const all=[...(data.periods || []),...data.rows]
-    const months={...data.months,'2026-12':data.marketing || {}}
+    const all=[...(data.periods || []),...data.rows].sort((a,b)=>a.date.localeCompare(b.date))
+    const months=data.marketing && data.month ? {...data.months,[data.month]:data.marketing} : {...data.months}
+    const statuses=labelMap(data,'statuses',statusNames), sources=labelMap(data,'sources',sourceNames), events=labelMap(data,'events',eventNames)
+    const extraMarketing=Object.fromEntries(Object.entries(data.labels?.marketing || {}).map(([k,v])=>[k,{label:v.label+((data.newLabels||[]).some(n=>n.group==='marketing'&&n.key===k)?' · новое':''),unit:v.unit==='number'?undefined:v.unit}]))
     const monthName=m=>new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01'))
     const first = [all[0].date,...Object.keys(months).map(m=>m+'-01')].sort()[0]
-    const last = data.rows.at(-1).date
+    const last = all.reduce((max,r)=>(r.end||r.date)>max?(r.end||r.date):max,all[0].date)
+    const years=[...new Set([first,last].map(d=>d.slice(0,4)))].join('–')
     const header = el('header', 'vcg-heading')
     const titles = el('div')
     titles.append(el('span', 'vcg-eyebrow', 'VCG CLUB / АНАЛИТИКА'), el('h2', null, 'Лиды и результаты клуба'),
-      el('p', null, 'CRM и маркетинг · 2026'))
+      el('p', null, 'CRM и маркетинг · '+years))
     const stamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(data.asOf))
     const badge = el('span', 'vcg-badge', (data.mode === 'telegram' ? 'Обновлено через Telegram · ' : data.mode === 'live' ? 'Из Google Таблиц · ' : data.mode === 'stale' ? 'Последний сохранённый срез · ' : 'Срез таблиц · ') + stamp)
     header.append(titles, badge)
@@ -251,7 +272,7 @@
     add('Свой период')
     add('Вся CRM',all[0].date,last,'month')
     for (const m of [...new Set([...Object.keys(months),...all.map(r=>r.date.slice(0,7))])].sort().reverse()) {
-      const end=new Date(Date.UTC(2026,Number(m.slice(5)),0)).toISOString().slice(0,10)
+      const end=new Date(Date.UTC(+m.slice(0,4),Number(m.slice(5)),0)).toISOString().slice(0,10)
       add(monthName(m),m+'-01',end>last?last:end,'week')
     }
     const weeks=new Map()
@@ -277,9 +298,11 @@
         return
       }
       if(data.historyError) body.append(el('p','vcg-alert','Не удалось обновить историю. Проверьте доступ к таблицам.'))
+      if(data.syncIssue) body.append(el('p','vcg-alert',data.syncIssue))
+      if(data.newLabels?.length) body.append(el('p','vcg-small','Новые строки в таблицах, добавлены в отчёт: '+data.newLabels.map(n=>n.label).join(', ')+'.'))
       const visibleMonths=Object.keys(months).sort().filter(m=>m>=from.value.slice(0,7)&&m<=to.value.slice(0,7)&&Object.values(months[m]).some(v=>v!=null))
       function showMarketing() {
-        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' · данные за месяц',marketingPanel(months,m,group.value!=='day' && from.value!==to.value)))
+        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' · данные за месяц',marketingPanel(months,m,group.value!=='day' && from.value!==to.value,extraMarketing)))
       }
       const rows=all.filter(r=>r.date>=from.value && (r.end||r.date)<=to.value)
       const cuts=all.filter(r=>r.end && r.date<=to.value && r.end>=from.value && !rows.includes(r))
@@ -289,7 +312,7 @@
         showMarketing()
         return
       }
-      if (rows.some(r=>r.end) && group.value==='day') body.append(el('p','vcg-small','За октябрь и ноябрь доступны только интервалы из таблицы.'))
+      if (rows.some(r=>r.end) && group.value==='day') body.append(el('p','vcg-small','Для части периодов в таблице есть только интервалы, без разбивки по дням.'))
       if(from.value<all[0].date) body.append(el('p','vcg-small','Данные CRM с '+day(all[0].date)+'.'))
       const total = summarize(rows, r => r.leads)
       const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, summarize(rows, r => r.statuses[key])]))
@@ -321,13 +344,13 @@
       body.append(grid)
       const block = el('section','vcg-events')
       const events = el('div','event-tiles')
-      for (const [key,label] of [['registered','Зарегистрировались'],['attended','Посетили']]) {
+      for (const [key,label] of Object.entries(events)) {
         const metric = summarize(rows,r=>r.events?.[key])
         events.append(card(label,show(metric),key==='attended'))
         if (metric.partial) warnings.push(label+' (CRM): '+(metric.value==null?'нет данных за период.':'учтены только заполненные дни.'))
       }
       block.append(el('h3',null,'Мероприятия по данным CRM'),events)
-      body.append(block,fold('Источники заявок',sourceList(rows,total.value)),
+      body.append(block,fold('Источники заявок',sourceList(rows,total.value,sources)),
         fold('Заявки по периодам',detail(items, group.value)))
       showMarketing()
       const notes = el('div', 'report-notes')
