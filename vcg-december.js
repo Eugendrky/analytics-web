@@ -8,6 +8,8 @@
   const sources = { instagram: 'Instagram (ig)', facebook: 'Facebook (fb)', ads: 'Facebook Ads', sendpulse: 'SendPulse', unknown: 'Источник не указан' }
   const stages = ['questionnaire', 'scheduled', 'interviewed', 'transferred']
   const marketing = [
+    ['clubCpl','Цена заявки на клуб','usd'], ['eventCpl','Цена заявки на мероприятие','usd'],
+    ['investmentAgents','Оказались агентами'],
     ['spend', 'Расходы всего', 'usd'], ['clubSpend', 'Реклама клуба', 'usd'], ['eventSpend', 'Реклама мероприятий', 'usd'],
     ['clubLeads', 'Заявки на клуб'], ['eventLeads', 'Заявки на мероприятия'],
     ['offlineRegistrations', 'Очные: регистрации'], ['offlineAttendees', 'Очные: участники'], ['offlineRate', 'Доходимость', 'pct'],
@@ -127,6 +129,9 @@
   }
   function marketingPanel(data) {
     const filled = marketing.filter(([key]) => data[key] != null)
+    for (const [key,base,label] of [['adClubLeads','clubLeads','Заявки из рекламы клуба'],['adEventLeads','eventLeads','Заявки из рекламы мероприятий']]) {
+      if (data[key]!=null && data[key]!==data[base]) filled.push([key,label])
+    }
     const panel = section('Маркетинг и мероприятия')
     if (!filled.length) {
       panel.append(el('div', 'vcg-empty', 'Декабрьская колонка маркетинговой таблицы пока не заполнена. Показатели появятся после поступления данных.'))
@@ -212,6 +217,13 @@
       body.append(grid, fold('Источники',barPanel('Источники заявок', rows, sources, (r,k) => r.sources[k], total.value)),
         fold('Таблица по периодам',detail(items, group.value)))
       if (Object.values(data.marketing || {}).some(v=>v!=null)) body.append(fold('Маркетинг и мероприятия за месяц',marketingPanel(data.marketing)))
+      const events = el('div','vcg-marketing-grid')
+      for (const [key,label] of [['registered','Регистрации'],['attended','Посетили']]) {
+        const metric = summarize(rows,r=>r.events?.[key])
+        if (metric.value!=null) events.append(card(label,show(metric),false))
+        if (metric.value!=null && metric.partial) warnings.push(label+' (CRM): учтены только заполненные дни.')
+      }
+      if (events.childElementCount) body.append(fold('Мероприятия по данным CRM',events))
       const notes = el('div', 'vcg-box')
       for (const line of [...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
