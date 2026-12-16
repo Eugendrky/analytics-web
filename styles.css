@@ -329,3 +329,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .mk-head{font-size:11px}
 .mk-group{margin-top:16px}
 }
+
+#vcg-december-panel .vcg-panel>summary {padding:10px 0;font-size:16px;font-weight:650;color:var(--vcg-ink)}
+#vcg-december-panel .vcg-panel>summary::marker {color:var(--vcg-primary)}
+#vcg-december-panel .vcg-panel[open]>.mk-lines {margin-top:0}

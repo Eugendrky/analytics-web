@@ -241,8 +241,9 @@
     controls.append(field('Период',preset),field('С', from), field('По', to), field('Группировка', group))
     const body = el('div', 'vcg-body')
     container.append(header, controls, body)
+    const sectionStates=new Map()
     function refresh() {
-      const expanded=new Set([...body.querySelectorAll('details[open]')].map(n=>n.firstChild.textContent))
+      for (const section of body.querySelectorAll('details')) sectionStates.set(section.firstChild.textContent,section.open)
       body.replaceChildren()
       if (!from.value || !to.value || from.value > to.value) {
         body.append(el('p', 'vcg-empty', 'Укажите корректный период.'))
@@ -286,7 +287,7 @@
         const node = el('details','vcg-panel')
         const summary = el('summary',null,title)
         summary.style.cursor = 'pointer'
-        node.open=expanded.has(title)
+        node.open=sectionStates.get(title) ?? (title==='Источники' || title==='Таблица по периодам' || title.startsWith('Маркетинг · '))
         node.append(summary,content)
         return node
       }
