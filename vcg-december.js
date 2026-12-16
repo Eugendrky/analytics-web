@@ -134,7 +134,7 @@
       panel.append(el('div', 'vcg-empty', 'Декабрьская колонка маркетинговой таблицы пока не заполнена. Показатели появятся после поступления данных.'))
     }
     const grid = el('div', 'vcg-marketing-grid')
-    for (const [key, label, unit] of marketing) {
+    for (const [key, label, unit] of filled) {
       const value = data[key]
       const text = value == null ? '—' : unit === 'usd' ? '$' + fmt(value) : unit === 'pct' ? fmt(value * 100) + '%' : fmt(value)
       grid.append(card(label, text, value == null ? 'Нет данных' : 'Из ежемесячной таблицы', false))
@@ -158,7 +158,7 @@
     titles.append(el('span', 'vcg-eyebrow', 'VCG CLUB / АНАЛИТИКА'), el('h2', null, 'Лиды и результаты клуба'),
       el('p', null, 'CRM, маркетинг и мероприятия · декабрь 2026'))
     const stamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(data.asOf))
-    const badge = el('span', 'vcg-badge', (data.mode === 'live' ? 'Из Google Таблиц · ' : data.mode === 'stale' ? 'Последний сохранённый срез · ' : 'Срез таблиц · ') + stamp)
+    const badge = el('span', 'vcg-badge', (data.mode === 'telegram' ? 'Обновлено через Telegram · ' : data.mode === 'live' ? 'Из Google Таблиц · ' : data.mode === 'stale' ? 'Последний сохранённый срез · ' : 'Срез таблиц · ') + stamp)
     header.append(titles, badge)
     const controls = el('div', 'vcg-box vcg-controls')
     const from = el('input')
@@ -190,7 +190,6 @@
       const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, summarize(rows, r => r.statuses[key])]))
       const kpis = el('div', 'vcg-kpis')
       kpis.append(card('Всего заявок', show(total), 'По строке «Итого заявок»', false),
-        card('Целевые лиды', '—', 'Не выделены в таблице', true),
         card('Анкета заполнена', show(stats.questionnaire), 'Текущий этап', false),
         card('Назначено интервью', show(stats.scheduled), 'Текущий этап', false),
         card('Проведено интервью', show(stats.interviewed), 'Текущий этап', false),
@@ -207,8 +206,16 @@
       grid.append(chart(items), barPanel('Текущие этапы заявок', 'По выбранным датам; не история переходов', rows, statuses, (r,k) => r.statuses[k], total.value))
       body.append(kpis)
       if (warnings.length) body.append(el('div', 'vcg-alert', warnings.join(' ')))
-      body.append(grid, barPanel('Источники заявок', 'Разбивка по меткам CRM; не связана с этапами или менеджерами', rows, sources, (r,k) => r.sources[k], total.value),
-        detail(items, group.value), marketingPanel(data.marketing || {}))
+      function fold(title, content) {
+        const node = el('details','vcg-panel')
+        const summary = el('summary',null,title)
+        summary.style.cursor = 'pointer'
+        node.append(summary,content)
+        return node
+      }
+      body.append(grid, fold('Источники',barPanel('Источники заявок', 'Разбивка по меткам CRM; не связана с этапами или менеджерами', rows, sources, (r,k) => r.sources[k], total.value)),
+        fold('Таблица по периодам',detail(items, group.value)))
+      if (Object.values(data.marketing || {}).some(v=>v!=null)) body.append(fold('Маркетинг и мероприятия за месяц',marketingPanel(data.marketing)))
     }
     for (const node of [from, to, group]) node.addEventListener('change', refresh)
     refresh()
