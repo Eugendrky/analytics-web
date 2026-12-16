@@ -664,7 +664,7 @@
     list.replaceChildren(...links.map((link) => {
       const item = el('li')
       const used = link.lastUsedAt ? ` · открывали ${dateFormat.format(new Date(link.lastUsedAt))}` : ''
-      item.appendChild(el('span', null, `${link.fullReport ? 'Весь отчёт · ' : ''}до ${dateFormat.format(new Date(link.expiresAt))}${used}`))
+      item.appendChild(el('span', null, `${link.periodsOnly ? 'VCG Club · периоды · ' : link.fullReport ? 'С помесячными данными · ' : ''}до ${dateFormat.format(new Date(link.expiresAt))}${used}`))
       const revoke = el('button', 'btn small', 'Отозвать')
       revoke.type = 'button'
       revoke.addEventListener('click', async () => {
@@ -692,7 +692,7 @@
     const canShareFull = fullShareProjects.has(select.value) ||
       (activeReport?.project?.id === select.value && Boolean(activeReport.monthlySheet))
     $('share-scope-option').hidden = !canShareFull
-    $('share-scope').value = canShareFull ? '' : 'standard'
+    $('share-scope').value = canShareFull ? (activeView === 'vcg-december' ? 'periods' : '') : 'standard'
     refreshShareButtons()
     shareError(null)
     $('share-modal').hidden = false
@@ -713,6 +713,7 @@
     const scope = $('share-scope').value
     if (!scope || shareGenerationPending) return
     const projectId = $('project').value
+    const periodsOnly = scope === 'periods'
     const fullReport = scope === 'full'
     shareGenerationPending = true
     refreshShareButtons()
@@ -720,11 +721,11 @@
     $('share-result-scope').hidden = true
     shareError(null)
     try {
-      const result = await api(`/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: JSON.stringify({ days, fullReport }) })
-      if (Boolean(result.fullReport) !== fullReport) throw new Error('share_scope_unconfirmed')
+      const result = await api(`/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: JSON.stringify({ days, fullReport, ...(periodsOnly ? { periodsOnly } : {}) }) })
+      if (Boolean(result.periodsOnly) !== periodsOnly || Boolean(result.fullReport) !== fullReport) throw new Error('share_scope_unconfirmed')
       if ($('project').value !== projectId) return
       $('share-url').value = result.url
-      $('share-result-scope').textContent = fullReport ? 'Создана ссылка на весь отчёт, включая «По месяцам».' : 'Создана ссылка на обычный отчёт, без вкладки «По месяцам».'
+      $('share-result-scope').textContent = periodsOnly ? 'Открыт только отчёт «VCG Club · периоды» за все доступные периоды.' : fullReport ? 'Открыт обычный отчёт с вкладкой «По месяцам».' : 'Создана ссылка на обычный отчёт, без вкладки «По месяцам».'
       $('share-result-scope').hidden = false
       $('share-result').hidden = false
       try { await refreshShareList() } catch (_) { /* The new link is already available. */ }
@@ -772,6 +773,17 @@
       document.title = `${meta.project.name} — отчёт`
       $('shared-banner').hidden = false
       $('shared-banner').textContent = `Отчёт «${meta.project.name}» открыт по ссылке, только для просмотра. Ссылка действует до ${dateFormat.format(new Date(meta.expiresAt))}.`
+      if (meta.vcgDecember) {
+        $('controls').hidden = true
+        $('state').hidden = true
+        document.body.classList.add('vcg-december-active')
+        const panel = $('vcg-december-panel')
+        $('report').replaceChildren(panel)
+        panel.hidden = false
+        $('report').hidden = false
+        window.VcgDecemberDashboard.render(panel, meta.vcgDecember)
+        return
+      }
       if (meta.defaultRange) {
         $('preset').value = 'custom'
         $('custom').hidden = false
