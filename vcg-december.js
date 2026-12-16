@@ -1,0 +1,348 @@
+(function (root) {
+  'use strict'
+  const statuses = {
+    applied: 'Заявка получена', contact: 'Первичный контакт', questionnaire: 'Анкета заполнена',
+    scheduled: 'Назначено интервью', interviewed: 'Проведено интервью', season: 'Вернуться в сезон',
+    resident: 'Резидент', investor: 'Инвестор', closed: 'Закрыто', transferred: 'Передано в коммерцию',
+  }
+  const sources = { instagram: 'Instagram (ig)', facebook: 'Facebook (fb)', ads: 'Facebook Ads', sendpulse: 'SendPulse', unknown: 'Источник не указан' }
+  const stages = ['questionnaire', 'scheduled', 'interviewed', 'transferred']
+  const marketing = [
+    ['clubCpl','Цена заявки на клуб','usd'], ['eventCpl','Цена заявки на мероприятие','usd'],
+    ['investmentAgents','Оказались агентами'],
+    ['spend', 'Расходы всего', 'usd'], ['clubSpend', 'Реклама клуба', 'usd'], ['eventSpend', 'Реклама мероприятий', 'usd'],
+    ['clubLeads', 'Заявки на клуб'], ['eventLeads', 'Заявки на мероприятия'],
+    ['offlineRegistrations', 'Очные: регистрации'], ['offlineAttendees', 'Очные: участники'], ['offlineRate', 'Доходимость', 'pct'],
+    ['onlineRegistrations', 'Онлайн: регистрации'], ['onlineViewers', 'Онлайн: зрители'],
+    ['smmSpend', 'Расход на соцсети', 'usd'], ['profileVisits', 'Посещения профиля'],
+    ['evergreenSearch', 'Переходы из поиска Evergreen'], ['instagramLinks', 'Переходы по ссылке Instagram'],
+    ['investmentContacted', 'Инвестиционный интерес: в работе'], ['investmentConfirmed', 'Подтвердили интерес'],
+  ]
+  const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+  const fmt = value => value == null ? '—' : nf.format(value)
+  const day = date => date.slice(8) + '.' + date.slice(5, 7)
+  const addDays = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
+  function summarize(rows, getter) {
+    const values = rows.map(getter)
+    const known = values.filter(v => typeof v === 'number' && Number.isFinite(v))
+    return { value: known.length ? known.reduce((sum, v) => sum + v, 0) : null, partial: known.length !== values.length }
+  }
+  const show = item => fmt(item.value)
+  function groups(rows, granularity) {
+    const grouping = new Map()
+    for (const row of rows) {
+      const key = row.end && granularity !== 'month' ? row.date : granularity === 'month' ? row.date.slice(0, 7) : granularity === 'week'
+        ? addDays(row.date, -((new Date(row.date).getUTCDay() + 6) % 7)) : row.date
+      if (!grouping.has(key)) grouping.set(key, [])
+      grouping.get(key).push(row)
+    }
+    return [...grouping.values()].map(items => ({
+      label: items.length === 1 && !items[0].end ? day(items[0].date) : day(items[0].date) + '–' + day(items.at(-1).end || items.at(-1).date),
+      leads: summarize(items, r => r.leads),
+      statuses: Object.fromEntries(stages.map(key => [key, summarize(items, r => r.statuses[key])])),
+    }))
+  }
+  function el(tag, className, text) {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    if (text != null) node.textContent = text
+    return node
+  }
+  function field(label, node) {
+    const wrap = el('label', 'vcg-control')
+    wrap.append(el('span', null, label), node)
+    return wrap
+  }
+  function card(label, value, accent) {
+    const item = el('article', 'vcg-card' + (accent ? ' vcg-accent' : ''))
+    item.append(el('h3', null, label), el('strong', 'vcg-number', value))
+    return item
+  }
+  function section(title) {
+    const panel = el('article', 'vcg-box')
+    panel.append(el('h3', null, title))
+    return panel
+  }
+  function barPanel(title, rows, fields, selector, total) {
+    const panel = section(title)
+    const items = Object.entries(fields).map(([key, label]) => ({ label, ...summarize(rows, r => selector(r, key)) }))
+    const max = Math.max(total || 0, ...items.map(i => i.value || 0), 1)
+    for (const item of items) {
+      const line = el('div', 'vcg-bar-row')
+      const track = el('span', 'vcg-bar-track')
+      const fill = el('span', 'vcg-bar-fill')
+      fill.style.width = (100 * (item.value || 0) / max) + '%'
+      track.append(fill)
+      line.append(el('span', 'vcg-bar-label', item.label), track, el('strong', null, show(item)))
+      panel.append(line)
+    }
+    return panel
+  }
+  function chart(items) {
+    const panel = section('Динамика заявок')
+    const scroll = el('div', 'vcg-chart-scroll')
+    const plot = el('div', 'vcg-chart')
+    plot.setAttribute('role', 'list')
+    const max = Math.max(1, ...items.map(g => g.leads.value || 0))
+    for (const g of items) {
+      const item = el('div', 'vcg-chart-col')
+      item.setAttribute('role', 'listitem')
+      item.setAttribute('aria-label', g.label + ': ' + show(g.leads))
+      const space = el('div', 'vcg-chart-space')
+      const fill = el('div', 'vcg-chart-fill')
+      fill.style.height = (100 * (g.leads.value || 0) / max) + '%'
+      fill.append(el('span', null, show(g.leads)))
+      space.append(fill)
+      item.append(space, el('span', 'vcg-chart-label', g.label))
+      plot.append(item)
+    }
+    scroll.append(plot)
+    panel.append(scroll)
+    return panel
+  }
+  function detail(items, granularity) {
+    const panel = el('div','period-list')
+    const wrapper = el('div', 'table-scroll')
+    wrapper.tabIndex = 0
+    const table = el('table', 'vcg-table')
+    const thead = el('thead')
+    const head = el('tr')
+    for (const title of ['Период', 'Заявки', 'Анкеты', 'Назначено интервью', 'Проведено интервью', 'Передано в коммерцию']) {
+      const cell = el('th', null, title)
+      cell.scope = 'col'
+      head.append(cell)
+    }
+    thead.append(head)
+    const body = el('tbody')
+    for (const item of items) {
+      const row = el('tr')
+      const label = el('th', null, item.label)
+      label.scope = 'row'
+      row.append(label, el('td', null, show(item.leads)))
+      for (const key of stages) row.append(el('td', null, show(item.statuses[key])))
+      body.append(row)
+    }
+    const foot=el('tfoot'), totals=el('tr')
+    totals.append(el('th',null,'Итого'))
+    for(const field of ['leads',...stages]) {
+      const values=items.map(i=>field==='leads'?i.leads:i.statuses[field])
+      totals.append(el('td',null,show(summarize(values,x=>x.value))))
+    }
+    foot.append(totals)
+    table.append(thead, body, foot)
+    wrapper.append(table)
+    panel.append(wrapper)
+    return panel
+  }
+  function change(now, before, unit) {
+    if (now == null || before == null) return '—'
+    if (now === before) return unit === 'pct' ? '0 п. п.' : '0%'
+    if (before === 0 && unit !== 'pct') return 'с нуля'
+    const n = (now-before)*100/(unit==='pct'?1:before)
+    return (n>0?'+':'−')+fmt(Math.abs(n))+(unit==='pct'?' п. п.':'%')
+  }
+  function meter(text,value,max,style,month) {
+    const box=el('div','value-meter '+style)
+    if(month) box.setAttribute('aria-label',month+': '+text)
+    if(value>0 && max>0) {
+      const fill=el('span','value-fill')
+      fill.style.width=Math.min(100,100*value/max)+'%'
+      box.append(fill)
+    }
+    box.append(el('strong',null,text))
+    return box
+  }
+  function sourceList(rows,total) {
+    const list=el('div','source-list')
+    const head=el('div','source-line source-heading')
+    head.append(el('span',null,'Источник'),el('span',null,'Доля заявок'),el('span',null,'Заявки'))
+    list.append(head)
+    const entries=Object.entries(sources).map(([k,label])=>[label,summarize(rows,r=>r.sources[k])])
+    for(const [label,item] of entries.sort((a,b)=>(b[1].value??-1)-(a[1].value??-1))) {
+      const row=el('div','source-line')
+      const pct=total && item.value!=null ? fmt(100*item.value/total)+'%' : '—'
+      row.append(el('span',null,label),meter(pct,item.value,total,'current'),el('strong',null,show(item)))
+      list.append(row)
+    }
+    return list
+  }
+  function marketingPanel(months, key, compare) {
+    const data=months[key]
+    const prev=new Date(Date.UTC(+key.slice(0,4),+key.slice(5)-2,1)).toISOString().slice(0,7)
+    const previous=compare?months[prev]:null
+    const name=k=>new Intl.DateTimeFormat('ru-RU',{month:'long',timeZone:'UTC'}).format(new Date(k+'-01'))
+    const panel=el('div','compare-list'+(previous?' paired':''))
+    const fields=new Map(marketing.map(([k,label,unit])=>[k,{label,unit}]))
+    fields.set('adClubLeads',{label:'Заявки из рекламы клуба'})
+    fields.set('adEventLeads',{label:'Заявки из рекламы мероприятий'})
+    for(const [title,keys] of [
+      ['Расходы',['spend','clubSpend','eventSpend','smmSpend']],
+      ['Заявки и стоимость',['clubLeads','adClubLeads','clubCpl','eventLeads','adEventLeads','eventCpl']],
+      ['Мероприятия',['offlineRegistrations','offlineAttendees','offlineRate','onlineRegistrations','onlineViewers']],
+      ['Переходы и посещения',['profileVisits','evergreenSearch','instagramLinks']],
+      ['Инвестиционный интерес',['investmentContacted','investmentConfirmed','investmentAgents']]
+    ]) {
+      let started=false
+      for(const k of keys) {
+        const a=data[k], b=previous?.[k]
+        if(a==null && b==null) continue
+        const base={adClubLeads:'clubLeads',adEventLeads:'eventLeads'}[k]
+        if(base && a===data[base] && (!previous || b===previous[base])) continue
+        if(!started) {
+          const head=el('div','metric-line metric-heading')
+          head.append(el('h4',null,title),el('span','current-name',name(key)))
+          if(previous) head.append(el('span','prior-name',name(prev)),el('span','delta-title','Изменение'))
+          panel.append(head)
+        }
+        started=true
+        const {label,unit}=fields.get(k)
+        const format=n=>n==null?'—':unit==='usd'?'$'+fmt(n):unit==='pct'?fmt(n*100)+'%':fmt(n)
+        const max=unit==='pct'?1:previous?Math.max(a||0,b||0,1e-8):Math.max(...Object.values(months).map(m=>m?.[k]||0),1e-8)
+        const row=el('div','metric-line metric-data')
+        row.append(el('span','metric-title',label),meter(format(a),a,max,'current',name(key)))
+        if(previous) {
+          const delta=change(a,b,unit)
+          row.append(meter(format(b),b,max,'prior',name(prev)),el('span','delta-value',delta))
+        }
+        panel.append(row)
+      }
+    }
+    return panel
+  }
+  function render(container, data) {
+    if (!container) return
+    const previous = {
+      from: container.querySelector('[data-vcg-from]')?.value,
+      to: container.querySelector('[data-vcg-to]')?.value,
+      group: container.querySelector('[data-vcg-group]')?.value,
+    }
+    container.replaceChildren()
+    if (!data?.rows?.length) return
+    const all=[...(data.periods || []),...data.rows]
+    const months={...data.months,'2026-12':data.marketing || {}}
+    const monthName=m=>new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01'))
+    const first = [all[0].date,...Object.keys(months).map(m=>m+'-01')].sort()[0]
+    const last = data.rows.at(-1).date
+    const header = el('header', 'vcg-heading')
+    const titles = el('div')
+    titles.append(el('span', 'vcg-eyebrow', 'VCG CLUB / АНАЛИТИКА'), el('h2', null, 'Лиды и результаты клуба'),
+      el('p', null, 'CRM и маркетинг · 2026'))
+    const stamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(data.asOf))
+    const badge = el('span', 'vcg-badge', (data.mode === 'telegram' ? 'Обновлено через Telegram · ' : data.mode === 'live' ? 'Из Google Таблиц · ' : data.mode === 'stale' ? 'Последний сохранённый срез · ' : 'Срез таблиц · ') + stamp)
+    header.append(titles, badge)
+    const controls = el('div', 'vcg-box vcg-controls')
+    const from = el('input')
+    from.type = 'date'; from.min = first; from.max = last; from.value = previous.from >= first && previous.from <= last ? previous.from : all[0].date; from.dataset.vcgFrom = ''
+    const to = el('input')
+    to.type = 'date'; to.min = first; to.max = last; to.value = previous.to >= first && previous.to <= last ? previous.to : last; to.dataset.vcgTo = ''
+    const group = el('select')
+    group.dataset.vcgGroup = ''
+    for (const [value, name] of [['day', 'День'], ['week', 'Неделя'], ['month', 'Месяц']]) {
+      const option = el('option', null, name); option.value = value; group.append(option)
+    }
+    group.value = previous.group || 'month'
+    const preset=el('select')
+    const ranges=new Map()
+    function add(label,a,b,unit) {
+      const opt=el('option',null,label)
+      opt.value=String(ranges.size)
+      ranges.set(opt.value,[a,b,unit]); preset.append(opt)
+    }
+    add('Свой период')
+    add('Вся CRM',all[0].date,last,'month')
+    for (const m of [...new Set([...Object.keys(months),...all.map(r=>r.date.slice(0,7))])].sort().reverse()) {
+      const end=new Date(Date.UTC(2026,Number(m.slice(5)),0)).toISOString().slice(0,10)
+      add(monthName(m),m+'-01',end>last?last:end,'week')
+    }
+    const weeks=new Map()
+    for (const r of all) {
+      const key=r.end?r.date:addDays(r.date,-((new Date(r.date).getUTCDay()+6)%7))
+      weeks.set(key,[weeks.get(key)?.[0]||r.date,r.end||r.date])
+    }
+    for (const [a,b] of [...weeks.values()].reverse()) add(day(a)+'–'+day(b),a,b,'week')
+    preset.value=previous.from?'0':'1'
+    preset.addEventListener('change',()=>{
+      const [a,b,u]=ranges.get(preset.value)
+      if (a) {from.value=a;to.value=b;group.value=u;refresh()}
+    })
+    controls.append(field('Период',preset),field('С', from), field('По', to), field('Группировка', group))
+    const body = el('div', 'vcg-body')
+    container.append(header, controls, body)
+    const sectionStates=new Map()
+    function refresh() {
+      for (const section of body.querySelectorAll('details')) sectionStates.set(section.firstChild.textContent,section.open)
+      body.replaceChildren()
+      if (!from.value || !to.value || from.value > to.value) {
+        body.append(el('p', 'vcg-empty', 'Укажите корректный период.'))
+        return
+      }
+      if(data.historyError) body.append(el('p','vcg-alert','Не удалось обновить историю. Проверьте доступ к таблицам.'))
+      const visibleMonths=Object.keys(months).sort().filter(m=>m>=from.value.slice(0,7)&&m<=to.value.slice(0,7)&&Object.values(months[m]).some(v=>v!=null))
+      function showMarketing() {
+        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' · данные за месяц',marketingPanel(months,m,group.value!=='day' && from.value!==to.value)))
+      }
+      const rows=all.filter(r=>r.date>=from.value && (r.end||r.date)<=to.value)
+      const cuts=all.filter(r=>r.end && r.date<=to.value && r.end>=from.value && !rows.includes(r))
+      if (cuts.length) body.append(el('p','vcg-small','Не включены неполные интервалы CRM: '+cuts.map(r=>day(r.date)+'–'+day(r.end)).join(', ')+'.'))
+      if (!rows.length) {
+        body.append(el('p','vcg-empty','За выбранные даты нет полных периодов CRM.'))
+        showMarketing()
+        return
+      }
+      if (rows.some(r=>r.end) && group.value==='day') body.append(el('p','vcg-small','За октябрь и ноябрь доступны только интервалы из таблицы.'))
+      if(from.value<all[0].date) body.append(el('p','vcg-small','Данные CRM с '+day(all[0].date)+'.'))
+      const total = summarize(rows, r => r.leads)
+      const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, summarize(rows, r => r.statuses[key])]))
+      const kpis = el('div', 'vcg-kpis')
+      kpis.append(card('Всего заявок', show(total), false),
+        card('Анкета заполнена', show(stats.questionnaire), false),
+        card('Назначено интервью', show(stats.scheduled), false),
+        card('Проведено интервью', show(stats.interviewed), false),
+        card('Передано в коммерцию', show(stats.transferred), true))
+      const warnings = []
+      const diff = rows.filter(r => Object.values(r.statuses).reduce((a,v) => a+(v ?? 0), 0) !== r.leads)
+      if (diff.length) warnings.push('Сумма по этапам отличается от числа заявок: ' + diff.map(r => day(r.date)).join(', ') + '.')
+      if (Object.values(stats).some(v => v.partial)) warnings.push('Часть ячеек статусов не заполнена: сумма только по известным значениям.')
+      if (rows.some(r => Object.values(r.sources).some(v => v == null) || Object.values(r.sources).reduce((a,v) => a+(v ?? 0), 0) !== r.leads)) warnings.push('Разбивка по источникам неполная или не совпадает с итогом.')
+      const coverage = Math.round((Date.parse(to.value)-Date.parse(from.value))/86400000)+1
+      if (rows.reduce((n,r)=>n+1+(r.end?(Date.parse(r.end)-Date.parse(r.date))/86400000:0),0) !== coverage) warnings.push('Есть дни без данных; отсутствующие дни не считаются нулями.')
+      const items = groups(rows, group.value)
+      const grid = el('div', 'vcg-charts')
+      grid.append(chart(items), barPanel('Текущие этапы заявок', rows, statuses, (r,k) => r.statuses[k], total.value))
+      body.append(kpis)
+      function fold(title, content) {
+        const node = el('details','vcg-panel')
+        const summary = el('summary',null,title)
+        summary.style.cursor = 'pointer'
+        node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title.startsWith('Маркетинг · '))
+        node.append(summary,content)
+        return node
+      }
+      body.append(grid)
+      const block = el('section','vcg-events')
+      const events = el('div','event-tiles')
+      for (const [key,label] of [['registered','Зарегистрировались'],['attended','Посетили']]) {
+        const metric = summarize(rows,r=>r.events?.[key])
+        events.append(card(label,show(metric),key==='attended'))
+        if (metric.partial) warnings.push(label+' (CRM): '+(metric.value==null?'нет данных за период.':'учтены только заполненные дни.'))
+      }
+      block.append(el('h3',null,'Мероприятия по данным CRM'),events)
+      body.append(block,fold('Источники заявок',sourceList(rows,total.value)),
+        fold('Заявки по периодам',detail(items, group.value)))
+      showMarketing()
+      const notes = el('div', 'report-notes')
+      for (const line of [...warnings,
+        'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
+        'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
+        'В каждой строке маркетинга длина полосы показывает отношение к большему значению пары. В режиме без сравнения используется максимум за доступные месяцы. Для доходимости шкала до 100%.',
+        'Маркетинг доступен только по месяцам. Интервалы CRM без дневной разбивки учитываются целиком.'
+      ]) notes.append(el('p', 'vcg-small', line))
+      body.append(fold('Примечания', notes))
+    }
+    for (const node of [from, to, group]) node.addEventListener('change', ()=>{preset.value='0';refresh()})
+    refresh()
+  }
+  const exported = { render, summarize, groups, change }
+  if (typeof module !== 'undefined') module.exports = exported
+  else root.VcgDecemberDashboard = exported
+})(typeof window !== 'undefined' ? window : globalThis)
