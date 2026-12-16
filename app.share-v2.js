@@ -364,11 +364,12 @@
   function setView(view) {
     if (view === 'monthly' && $('monthly-sheet-tab').hidden) view = 'overview'
     if (view === 'vcg-december' && $('vcg-december-tab').hidden) view = 'overview'
+    if (view === 'auto-dashboard' && $('auto-dashboard-tab').hidden) view = 'overview'
     activeView = view
     if (!activeReport) return
     for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view))
     for (const panel of panels) panel.classList.toggle('outside-view', !panel.dataset.reportViews.split(' ').includes(view))
-    const separate = view === 'monthly' || view === 'vcg-december'
+    const separate = view === 'monthly' || view === 'vcg-december' || view === 'auto-dashboard'
     $('kpi-section').hidden = separate
     $('note').hidden = separate
     document.body.classList.toggle('vcg-december-active', view === 'vcg-december')
@@ -512,6 +513,9 @@
     $('vcg-december-tab').hidden = !report.vcgDecember
     $('vcg-december-panel').hidden = !report.vcgDecember
     window.VcgDecemberDashboard?.render($('vcg-december-panel'), report.vcgDecember)
+    $('auto-dashboard-tab').hidden = !report.autoDashboard
+    $('auto-dashboard-panel').hidden = !report.autoDashboard
+    window.AutoDashboard?.render($('auto-dashboard-panel'), report.autoDashboard)
     $('verdict').textContent = visual.verdict || ''
     $('verdict-panel').hidden = !$('verdict').textContent
     $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'

@@ -64,8 +64,10 @@
           <button type="button" class="view-button" data-view="sales" aria-pressed="false">Продажи</button>
           <button type="button" class="view-button" id="monthly-sheet-tab" data-view="monthly" aria-pressed="false" hidden>По месяцам</button>
           <button type="button" class="view-button" id="vcg-december-tab" data-view="vcg-december" aria-pressed="false" hidden>VCG Club · периоды</button>
+          <button type="button" class="view-button" id="auto-dashboard-tab" data-view="auto-dashboard" aria-pressed="false" hidden>Дашборд бота</button>
         </div>
         <section id="vcg-december-panel" data-report-views="vcg-december" hidden aria-label="Отчёт VCG Club по периодам"></section>
+        <section id="auto-dashboard-panel" data-report-views="auto-dashboard" hidden aria-label="Дашборд, собранный ботом"></section>
         <article class="panel monthly-sheet" id="monthly-sheet-panel" data-report-views="overview monthly" hidden>
           <h2>VCG Club по месяцам</h2>
           <p class="muted" id="monthly-sheet-caption"></p>
@@ -163,7 +165,8 @@
 
   <script src="config.js"></script>
   <script src="vcg-december.js?v=vcg-sheets1"></script>
-  <script src="app.share-v2.js?v=periods-share-1"></script>
+  <script src="auto-dashboard.js?v=auto1"></script>
+  <script src="app.share-v2.js?v=auto-dashboard-1"></script>
 </body>
 </html>
 
