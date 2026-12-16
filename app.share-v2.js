@@ -588,7 +588,7 @@
       const directionId = $('direction').value
       const report = await api(`${base}/report?from=${range.from}&to=${range.to}${directionId ? `&directionId=${encodeURIComponent(directionId)}` : ''}`)
       if (seq !== requestSeq) return
-      if (!report.entriesCount && !report.monthlySheet && !report.vcgDecember) {
+      if (!report.entriesCount && !report.monthlySheet && !report.vcgDecember && !report.autoDashboard) {
         setState('За этот период данных нет. Выберите другой период или загрузите данные через бота.')
         renderPeriod(report)
         if (report.lastAvailable) {
@@ -607,6 +607,8 @@
       }
       setState(null)
       renderReport(report)
+      // A project fed only by tables (/sheets) has nothing on the other tabs: open its dashboard.
+      if (!report.entriesCount && report.autoDashboard && !report.vcgDecember && !report.monthlySheet) setView('auto-dashboard')
     } catch (error) {
       if (seq !== requestSeq || error.message === 'session_expired') return
       if (error.message === 'link_not_found') return setState('Ссылка больше не действует: срок истёк или её отозвали. Попросите новую у того, кто ею поделился.')

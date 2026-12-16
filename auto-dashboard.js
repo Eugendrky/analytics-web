@@ -2,7 +2,7 @@
 // Numbers come ready from the API; this file only lays them out with the site's own styles.
 (function () {
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n }
-  const day = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(8) + '.' + v.slice(5, 7) : /^\d{4}-\d{2}$/.test(v) ? v.slice(5) + '.' + v.slice(0, 4) : v
+  const day = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(8) + '.' + v.slice(5, 7) + '.' + v.slice(2, 4) : /^\d{4}-\d{2}$/.test(v) ? v.slice(5) + '.' + v.slice(0, 4) : v
   function bars(items) {
     const box = el('div')
     const max = Math.max(...items.map(i => Math.abs(i.value)), 1)
@@ -35,6 +35,7 @@
     const head = el('div', 'panel')
     head.append(el('h2', null, data.title), el('p', 'muted', (data.saved ? 'План собран командой /dashboard в боте' : 'План по умолчанию: изменить можно командой /dashboard в боте') +
       ' · ' + day(data.from) + ' – ' + day(data.to) + ' · цифры считаются по каталогу показателей проекта'))
+    if (data.movedFrom) head.append(el('p', 'muted', 'За выбранный период данных нет — показаны месяцы, за которые есть данные в таблицах.'))
     container.append(head)
     const kpis = data.widgets.filter(w => w.type === 'kpi')
     if (kpis.length) {
