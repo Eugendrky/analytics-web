@@ -101,7 +101,7 @@
     return panel
   }
   function detail(items, granularity) {
-    const panel = section('Детализация по ' + ({ day: 'дням', week: 'неделям', month: 'месяцу' })[granularity])
+    const panel = el('div','period-list')
     const wrapper = el('div', 'table-scroll')
     wrapper.tabIndex = 0
     const table = el('table', 'vcg-table')
@@ -122,7 +122,14 @@
       for (const key of stages) row.append(el('td', null, show(item.statuses[key])))
       body.append(row)
     }
-    table.append(thead, body)
+    const foot=el('tfoot'), totals=el('tr')
+    totals.append(el('th',null,'Итого'))
+    for(const field of ['leads',...stages]) {
+      const values=items.map(i=>field==='leads'?i.leads:i.statuses[field])
+      totals.append(el('td',null,show(summarize(values,x=>x.value))))
+    }
+    foot.append(totals)
+    table.append(thead, body, foot)
     wrapper.append(table)
     panel.append(wrapper)
     return panel
@@ -134,16 +141,37 @@
     const n = (now-before)*100/(unit==='pct'?1:before)
     return (n>0?'+':'−')+fmt(Math.abs(n))+(unit==='pct'?' п. п.':'%')
   }
+  function meter(text,value,max,style,month) {
+    const box=el('div','value-meter '+style)
+    if(month) box.setAttribute('aria-label',month+': '+text)
+    if(value>0 && max>0) {
+      const fill=el('span','value-fill')
+      fill.style.width=Math.min(100,100*value/max)+'%'
+      box.append(fill)
+    }
+    box.append(el('strong',null,text))
+    return box
+  }
+  function sourceList(rows,total) {
+    const list=el('div','source-list')
+    const head=el('div','source-line source-heading')
+    head.append(el('span',null,'Источник'),el('span',null,'Доля заявок'),el('span',null,'Заявки'))
+    list.append(head)
+    const entries=Object.entries(sources).map(([k,label])=>[label,summarize(rows,r=>r.sources[k])])
+    for(const [label,item] of entries.sort((a,b)=>(b[1].value??-1)-(a[1].value??-1))) {
+      const row=el('div','source-line')
+      const pct=total && item.value!=null ? fmt(100*item.value/total)+'%' : '—'
+      row.append(el('span',null,label),meter(pct,item.value,total,'current'),el('strong',null,show(item)))
+      list.append(row)
+    }
+    return list
+  }
   function marketingPanel(months, key, compare) {
     const data=months[key]
     const prev=new Date(Date.UTC(+key.slice(0,4),+key.slice(5)-2,1)).toISOString().slice(0,7)
     const previous=compare?months[prev]:null
     const name=k=>new Intl.DateTimeFormat('ru-RU',{month:'long',timeZone:'UTC'}).format(new Date(k+'-01'))
-    const panel=el('div','vcg-box mk-lines'+(previous?' mk-compare':''))
-    const head=el('div','mk-row mk-head')
-    head.append(el('span',null,'Показатель'),el('span','mk-scale','Шкала по максимуму за доступные месяцы'),el('span','mk-now',name(key)))
-    if(previous) head.append(el('span','mk-old',name(prev)),el('span',null,'Изменение'))
-    panel.append(head)
+    const panel=el('div','compare-list'+(previous?' paired':''))
     const fields=new Map(marketing.map(([k,label,unit])=>[k,{label,unit}]))
     fields.set('adClubLeads',{label:'Заявки из рекламы клуба'})
     fields.set('adEventLeads',{label:'Заявки из рекламы мероприятий'})
@@ -160,23 +188,22 @@
         if(a==null && b==null) continue
         const base={adClubLeads:'clubLeads',adEventLeads:'eventLeads'}[k]
         if(base && a===data[base] && (!previous || b===previous[base])) continue
-        if(!started) panel.append(el('h4','mk-group',title))
+        if(!started) {
+          const head=el('div','metric-line metric-heading')
+          head.append(el('h4',null,title),el('span','current-name',name(key)))
+          if(previous) head.append(el('span','prior-name',name(prev)),el('span','delta-title','Изменение'))
+          panel.append(head)
+        }
         started=true
         const {label,unit}=fields.get(k)
         const format=n=>n==null?'—':unit==='usd'?'$'+fmt(n):unit==='pct'?fmt(n*100)+'%':fmt(n)
-        const max=Math.max(...Object.values(months).map(m=>m?.[k]||0))||1
-        const row=el('div','mk-row')
-        const bars=el('div','mk-bars')
-        bars.setAttribute('aria-hidden','true')
-        for(const [v,cls] of [[a,'mk-current'],[b,'mk-before']]) {
-          if(v==null) continue
-          const track=el('div','mk-track')
-          const fill=el('div',cls)
-          fill.style.width=100*v/max+'%'
-          track.append(fill);bars.append(track)
+        const max=unit==='pct'?1:previous?Math.max(a||0,b||0,1e-8):Math.max(...Object.values(months).map(m=>m?.[k]||0),1e-8)
+        const row=el('div','metric-line metric-data')
+        row.append(el('span','metric-title',label),meter(format(a),a,max,'current',name(key)))
+        if(previous) {
+          const delta=change(a,b,unit)
+          row.append(meter(format(b),b,max,'prior',name(prev)),el('span','delta-value',delta))
         }
-        row.append(el('span','mk-label',label),bars,el('strong','mk-now',format(a)))
-        if(previous) row.append(el('span','mk-old',format(b)),el('span','mk-delta',change(a,b,unit)))
         panel.append(row)
       }
     }
@@ -287,24 +314,25 @@
         const node = el('details','vcg-panel')
         const summary = el('summary',null,title)
         summary.style.cursor = 'pointer'
-        node.open=sectionStates.get(title) ?? (title==='Источники' || title==='Таблица по периодам' || title.startsWith('Маркетинг · '))
+        node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title.startsWith('Маркетинг · '))
         node.append(summary,content)
         return node
       }
-      body.append(grid, fold('Источники',barPanel('Источники заявок', rows, sources, (r,k) => r.sources[k], total.value)),
-        fold('Таблица по периодам',detail(items, group.value)))
+      body.append(grid, fold('Источники заявок',sourceList(rows,total.value)),
+        fold('Заявки по периодам',detail(items, group.value)))
       showMarketing()
-      const events = el('div','vcg-marketing-grid')
+      const events = el('div','event-list')
       for (const [key,label] of [['registered','Регистрации'],['attended','Посетили']]) {
         const metric = summarize(rows,r=>r.events?.[key])
-        if (metric.value!=null) events.append(card(label,show(metric),false))
+        if (metric.value!=null) events.append(el('span',null,label),el('strong',null,show(metric)))
         if (metric.value!=null && metric.partial) warnings.push(label+' (CRM): учтены только заполненные дни.')
       }
       if (events.childElementCount) body.append(fold('Мероприятия по данным CRM',events))
-      const notes = el('div', 'vcg-box')
+      const notes = el('div', 'report-notes')
       for (const line of [...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
         'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
+        'В каждой строке маркетинга длина полосы показывает отношение к большему значению пары. В режиме без сравнения используется максимум за доступные месяцы. Для доходимости шкала до 100%.',
         'Маркетинг доступен только по месяцам. Интервалы CRM без дневной разбивки учитываются целиком.'
       ]) notes.append(el('p', 'vcg-small', line))
       body.append(fold('Примечания', notes))
