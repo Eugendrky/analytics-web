@@ -333,8 +333,13 @@ main { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .period-list .vcg-table th,.period-list .vcg-table td{padding:14px 16px;font-size:14px}
 .period-list .vcg-table td:nth-child(2){font-weight:750;color:#11675f}
 .period-list tfoot{background:#e8f5f2;font-weight:750}
-.event-list{display:grid;grid-template-columns:1fr auto;padding:0 22px 12px}
-.event-list>*{border-top:1px solid var(--vcg-line);padding:12px 0}
+.vcg-events>h3{margin:4px 0 12px;font-size:19px;letter-spacing:-.02em}
+.event-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.event-tiles .vcg-card{padding:20px 22px;gap:10px}
+.event-tiles .vcg-number{font-size:clamp(34px,4vw,48px);font-variant-numeric:tabular-nums}
+.event-tiles .vcg-accent .vcg-number{color:var(--vcg-primary)}
+@media(max-width:600px){.event-tiles{gap:10px}.event-tiles .vcg-card{padding:14px}.event-tiles h3{overflow-wrap:anywhere}}
+@media(max-width:420px){.event-tiles{grid-template-columns:1fr}}
 .report-notes{padding:0 22px 14px}
 @container(max-width:720px){
 .vcg-panel>summary{font-size:17px;padding:15px}

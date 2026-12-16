@@ -318,16 +318,18 @@
         node.append(summary,content)
         return node
       }
-      body.append(grid, fold('Источники заявок',sourceList(rows,total.value)),
+      body.append(grid)
+      const block = el('section','vcg-events')
+      const events = el('div','event-tiles')
+      for (const [key,label] of [['registered','Зарегистрировались'],['attended','Посетили']]) {
+        const metric = summarize(rows,r=>r.events?.[key])
+        events.append(card(label,show(metric),key==='attended'))
+        if (metric.partial) warnings.push(label+' (CRM): '+(metric.value==null?'нет данных за период.':'учтены только заполненные дни.'))
+      }
+      block.append(el('h3',null,'Мероприятия по данным CRM'),events)
+      body.append(block,fold('Источники заявок',sourceList(rows,total.value)),
         fold('Заявки по периодам',detail(items, group.value)))
       showMarketing()
-      const events = el('div','event-list')
-      for (const [key,label] of [['registered','Регистрации'],['attended','Посетили']]) {
-        const metric = summarize(rows,r=>r.events?.[key])
-        if (metric.value!=null) events.append(el('span',null,label),el('strong',null,show(metric)))
-        if (metric.value!=null && metric.partial) warnings.push(label+' (CRM): учтены только заполненные дни.')
-      }
-      if (events.childElementCount) body.append(fold('Мероприятия по данным CRM',events))
       const notes = el('div', 'report-notes')
       for (const line of [...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
