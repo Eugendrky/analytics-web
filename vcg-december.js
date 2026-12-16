@@ -31,13 +31,13 @@
   function groups(rows, granularity) {
     const grouping = new Map()
     for (const row of rows) {
-      const key = granularity === 'month' ? row.date.slice(0, 7) : granularity === 'week'
+      const key = row.end && granularity !== 'month' ? row.date : granularity === 'month' ? row.date.slice(0, 7) : granularity === 'week'
         ? addDays(row.date, -((new Date(row.date).getUTCDay() + 6) % 7)) : row.date
       if (!grouping.has(key)) grouping.set(key, [])
       grouping.get(key).push(row)
     }
     return [...grouping.values()].map(items => ({
-      label: items.length === 1 ? day(items[0].date) : day(items[0].date) + '–' + day(items.at(-1).date),
+      label: items.length === 1 && !items[0].end ? day(items[0].date) : day(items[0].date) + '–' + day(items.at(-1).end || items.at(-1).date),
       leads: summarize(items, r => r.leads),
       statuses: Object.fromEntries(stages.map(key => [key, summarize(items, r => r.statuses[key])])),
     }))
@@ -154,18 +154,21 @@
     }
     container.replaceChildren()
     if (!data?.rows?.length) return
-    const first = data.rows[0].date
+    const all=[...(data.periods || []),...data.rows]
+    const months={...data.months,'2026-12':data.marketing || {}}
+    const monthName=m=>new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01'))
+    const first = [all[0].date,...Object.keys(months).map(m=>m+'-01')].sort()[0]
     const last = data.rows.at(-1).date
     const header = el('header', 'vcg-heading')
     const titles = el('div')
     titles.append(el('span', 'vcg-eyebrow', 'VCG CLUB / АНАЛИТИКА'), el('h2', null, 'Лиды и результаты клуба'),
-      el('p', null, 'CRM, маркетинг и мероприятия · декабрь 2026'))
+      el('p', null, 'CRM и маркетинг · 2026'))
     const stamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(data.asOf))
     const badge = el('span', 'vcg-badge', (data.mode === 'telegram' ? 'Обновлено через Telegram · ' : data.mode === 'live' ? 'Из Google Таблиц · ' : data.mode === 'stale' ? 'Последний сохранённый срез · ' : 'Срез таблиц · ') + stamp)
     header.append(titles, badge)
     const controls = el('div', 'vcg-box vcg-controls')
     const from = el('input')
-    from.type = 'date'; from.min = first; from.max = last; from.value = previous.from >= first && previous.from <= last ? previous.from : first; from.dataset.vcgFrom = ''
+    from.type = 'date'; from.min = first; from.max = last; from.value = previous.from >= first && previous.from <= last ? previous.from : all[0].date; from.dataset.vcgFrom = ''
     const to = el('input')
     to.type = 'date'; to.min = first; to.max = last; to.value = previous.to >= first && previous.to <= last ? previous.to : last; to.dataset.vcgTo = ''
     const group = el('select')
@@ -173,8 +176,32 @@
     for (const [value, name] of [['day', 'День'], ['week', 'Неделя'], ['month', 'Месяц']]) {
       const option = el('option', null, name); option.value = value; group.append(option)
     }
-    group.value = previous.group || 'day'
-    controls.append(field('С', from), field('По', to), field('Группировка', group))
+    group.value = previous.group || 'month'
+    const preset=el('select')
+    const ranges=new Map()
+    function add(label,a,b,unit) {
+      const opt=el('option',null,label)
+      opt.value=String(ranges.size)
+      ranges.set(opt.value,[a,b,unit]); preset.append(opt)
+    }
+    add('Свой период')
+    add('Вся CRM',all[0].date,last,'month')
+    for (const m of [...new Set([...Object.keys(months),...all.map(r=>r.date.slice(0,7))])].sort().reverse()) {
+      const end=new Date(Date.UTC(2026,Number(m.slice(5)),0)).toISOString().slice(0,10)
+      add(monthName(m),m+'-01',end>last?last:end,'week')
+    }
+    const weeks=new Map()
+    for (const r of all) {
+      const key=r.end?r.date:addDays(r.date,-((new Date(r.date).getUTCDay()+6)%7))
+      weeks.set(key,[weeks.get(key)?.[0]||r.date,r.end||r.date])
+    }
+    for (const [a,b] of [...weeks.values()].reverse()) add(day(a)+'–'+day(b),a,b,a<'2026-12-01'?'week':'day')
+    preset.value=previous.from?'0':'1'
+    preset.addEventListener('change',()=>{
+      const [a,b,u]=ranges.get(preset.value)
+      if (a) {from.value=a;to.value=b;group.value=u;refresh()}
+    })
+    controls.append(field('Период',preset),field('С', from), field('По', to), field('Группировка', group))
     const body = el('div', 'vcg-body')
     container.append(header, controls, body)
     function refresh() {
@@ -183,11 +210,21 @@
         body.append(el('p', 'vcg-empty', 'Укажите корректный период.'))
         return
       }
-      const rows = data.rows.filter(row => row.date >= from.value && row.date <= to.value)
+      if(data.historyError) body.append(el('p','vcg-alert','Не удалось обновить историю. Проверьте доступ к таблицам.'))
+      const visibleMonths=Object.keys(months).sort().filter(m=>m>=from.value.slice(0,7)&&m<=to.value.slice(0,7)&&Object.values(months[m]).some(v=>v!=null))
+      function showMarketing() {
+        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' (весь месяц)',marketingPanel(months[m])))
+      }
+      const rows=all.filter(r=>r.date>=from.value && (r.end||r.date)<=to.value)
+      const cuts=all.filter(r=>r.end && r.date<=to.value && r.end>=from.value && !rows.includes(r))
+      if (cuts.length) body.append(el('p','vcg-small','Не включены неполные интервалы CRM: '+cuts.map(r=>day(r.date)+'–'+day(r.end)).join(', ')+'.'))
       if (!rows.length) {
-        body.append(el('p', 'vcg-empty', 'Нет данных за выбранный период.'))
+        body.append(el('p','vcg-empty','За выбранные даты нет полных периодов CRM.'))
+        showMarketing()
         return
       }
+      if (rows.some(r=>r.end) && group.value==='day') body.append(el('p','vcg-small','За октябрь и ноябрь доступны только интервалы из таблицы.'))
+      if(from.value<all[0].date) body.append(el('p','vcg-small','Данные CRM с '+day(all[0].date)+'.'))
       const total = summarize(rows, r => r.leads)
       const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, summarize(rows, r => r.statuses[key])]))
       const kpis = el('div', 'vcg-kpis')
@@ -202,7 +239,7 @@
       if (Object.values(stats).some(v => v.partial)) warnings.push('Часть ячеек статусов не заполнена: сумма только по известным значениям.')
       if (rows.some(r => Object.values(r.sources).some(v => v == null) || Object.values(r.sources).reduce((a,v) => a+(v ?? 0), 0) !== r.leads)) warnings.push('Разбивка по источникам неполная или не совпадает с итогом.')
       const coverage = Math.round((Date.parse(to.value)-Date.parse(from.value))/86400000)+1
-      if (rows.length !== coverage) warnings.push('Есть дни без данных; отсутствующие дни не считаются нулями.')
+      if (rows.reduce((n,r)=>n+1+(r.end?(Date.parse(r.end)-Date.parse(r.date))/86400000:0),0) !== coverage) warnings.push('Есть дни без данных; отсутствующие дни не считаются нулями.')
       const items = groups(rows, group.value)
       const grid = el('div', 'vcg-charts')
       grid.append(chart(items), barPanel('Текущие этапы заявок', rows, statuses, (r,k) => r.statuses[k], total.value))
@@ -216,7 +253,7 @@
       }
       body.append(grid, fold('Источники',barPanel('Источники заявок', rows, sources, (r,k) => r.sources[k], total.value)),
         fold('Таблица по периодам',detail(items, group.value)))
-      if (Object.values(data.marketing || {}).some(v=>v!=null)) body.append(fold('Маркетинг и мероприятия за месяц',marketingPanel(data.marketing)))
+      showMarketing()
       const events = el('div','vcg-marketing-grid')
       for (const [key,label] of [['registered','Регистрации'],['attended','Посетили']]) {
         const metric = summarize(rows,r=>r.events?.[key])
@@ -228,11 +265,11 @@
       for (const line of [...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
         'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
-        'Маркетинг показан за весь декабрь независимо от выбранных дат CRM.'
+        'Маркетинг доступен только по месяцам. Интервалы CRM без дневной разбивки учитываются целиком.'
       ]) notes.append(el('p', 'vcg-small', line))
       body.append(fold('Примечания', notes))
     }
-    for (const node of [from, to, group]) node.addEventListener('change', refresh)
+    for (const node of [from, to, group]) node.addEventListener('change', ()=>{preset.value='0';refresh()})
     refresh()
   }
   const exported = { render, summarize, groups }
