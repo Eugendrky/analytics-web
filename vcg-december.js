@@ -127,22 +127,59 @@
     panel.append(wrapper)
     return panel
   }
-  function marketingPanel(data) {
-    const filled = marketing.filter(([key]) => data[key] != null)
-    for (const [key,base,label] of [['adClubLeads','clubLeads','Заявки из рекламы клуба'],['adEventLeads','eventLeads','Заявки из рекламы мероприятий']]) {
-      if (data[key]!=null && data[key]!==data[base]) filled.push([key,label])
+  function change(now, before, unit) {
+    if (now == null || before == null) return '—'
+    if (now === before) return unit === 'pct' ? '0 п. п.' : '0%'
+    if (before === 0 && unit !== 'pct') return 'с нуля'
+    const n = (now-before)*100/(unit==='pct'?1:before)
+    return (n>0?'+':'−')+fmt(Math.abs(n))+(unit==='pct'?' п. п.':'%')
+  }
+  function marketingPanel(months, key, compare) {
+    const data=months[key]
+    const prev=new Date(Date.UTC(+key.slice(0,4),+key.slice(5)-2,1)).toISOString().slice(0,7)
+    const previous=compare?months[prev]:null
+    const name=k=>new Intl.DateTimeFormat('ru-RU',{month:'long',timeZone:'UTC'}).format(new Date(k+'-01'))
+    const panel=el('div','vcg-box mk-lines'+(previous?' mk-compare':''))
+    const head=el('div','mk-row mk-head')
+    head.append(el('span',null,'Показатель'),el('span','mk-scale','Шкала по максимуму за доступные месяцы'),el('span','mk-now',name(key)))
+    if(previous) head.append(el('span','mk-old',name(prev)),el('span',null,'Изменение'))
+    panel.append(head)
+    const fields=new Map(marketing.map(([k,label,unit])=>[k,{label,unit}]))
+    fields.set('adClubLeads',{label:'Заявки из рекламы клуба'})
+    fields.set('adEventLeads',{label:'Заявки из рекламы мероприятий'})
+    for(const [title,keys] of [
+      ['Расходы',['spend','clubSpend','eventSpend','smmSpend']],
+      ['Заявки и стоимость',['clubLeads','adClubLeads','clubCpl','eventLeads','adEventLeads','eventCpl']],
+      ['Мероприятия',['offlineRegistrations','offlineAttendees','offlineRate','onlineRegistrations','onlineViewers']],
+      ['Переходы и посещения',['profileVisits','evergreenSearch','instagramLinks']],
+      ['Инвестиционный интерес',['investmentContacted','investmentConfirmed','investmentAgents']]
+    ]) {
+      let started=false
+      for(const k of keys) {
+        const a=data[k], b=previous?.[k]
+        if(a==null && b==null) continue
+        const base={adClubLeads:'clubLeads',adEventLeads:'eventLeads'}[k]
+        if(base && a===data[base] && (!previous || b===previous[base])) continue
+        if(!started) panel.append(el('h4','mk-group',title))
+        started=true
+        const {label,unit}=fields.get(k)
+        const format=n=>n==null?'—':unit==='usd'?'$'+fmt(n):unit==='pct'?fmt(n*100)+'%':fmt(n)
+        const max=Math.max(...Object.values(months).map(m=>m?.[k]||0))||1
+        const row=el('div','mk-row')
+        const bars=el('div','mk-bars')
+        bars.setAttribute('aria-hidden','true')
+        for(const [v,cls] of [[a,'mk-current'],[b,'mk-before']]) {
+          if(v==null) continue
+          const track=el('div','mk-track')
+          const fill=el('div',cls)
+          fill.style.width=100*v/max+'%'
+          track.append(fill);bars.append(track)
+        }
+        row.append(el('span','mk-label',label),bars,el('strong','mk-now',format(a)))
+        if(previous) row.append(el('span','mk-old',format(b)),el('span','mk-delta',change(a,b,unit)))
+        panel.append(row)
+      }
     }
-    const panel = section('Маркетинг и мероприятия')
-    if (!filled.length) {
-      panel.append(el('div', 'vcg-empty', 'Декабрьская колонка маркетинговой таблицы пока не заполнена. Показатели появятся после поступления данных.'))
-    }
-    const grid = el('div', 'vcg-marketing-grid')
-    for (const [key, label, unit] of filled) {
-      const value = data[key]
-      const text = value == null ? '—' : unit === 'usd' ? '$' + fmt(value) : unit === 'pct' ? fmt(value * 100) + '%' : fmt(value)
-      grid.append(card(label, text, false))
-    }
-    panel.append(grid)
     return panel
   }
   function render(container, data) {
@@ -195,7 +232,7 @@
       const key=r.end?r.date:addDays(r.date,-((new Date(r.date).getUTCDay()+6)%7))
       weeks.set(key,[weeks.get(key)?.[0]||r.date,r.end||r.date])
     }
-    for (const [a,b] of [...weeks.values()].reverse()) add(day(a)+'–'+day(b),a,b,a<'2026-12-01'?'week':'day')
+    for (const [a,b] of [...weeks.values()].reverse()) add(day(a)+'–'+day(b),a,b,'week')
     preset.value=previous.from?'0':'1'
     preset.addEventListener('change',()=>{
       const [a,b,u]=ranges.get(preset.value)
@@ -205,6 +242,7 @@
     const body = el('div', 'vcg-body')
     container.append(header, controls, body)
     function refresh() {
+      const expanded=new Set([...body.querySelectorAll('details[open]')].map(n=>n.firstChild.textContent))
       body.replaceChildren()
       if (!from.value || !to.value || from.value > to.value) {
         body.append(el('p', 'vcg-empty', 'Укажите корректный период.'))
@@ -213,7 +251,7 @@
       if(data.historyError) body.append(el('p','vcg-alert','Не удалось обновить историю. Проверьте доступ к таблицам.'))
       const visibleMonths=Object.keys(months).sort().filter(m=>m>=from.value.slice(0,7)&&m<=to.value.slice(0,7)&&Object.values(months[m]).some(v=>v!=null))
       function showMarketing() {
-        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' (весь месяц)',marketingPanel(months[m])))
+        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' · данные за месяц',marketingPanel(months,m,group.value!=='day' && from.value!==to.value)))
       }
       const rows=all.filter(r=>r.date>=from.value && (r.end||r.date)<=to.value)
       const cuts=all.filter(r=>r.end && r.date<=to.value && r.end>=from.value && !rows.includes(r))
@@ -248,6 +286,7 @@
         const node = el('details','vcg-panel')
         const summary = el('summary',null,title)
         summary.style.cursor = 'pointer'
+        node.open=expanded.has(title)
         node.append(summary,content)
         return node
       }
@@ -272,7 +311,7 @@
     for (const node of [from, to, group]) node.addEventListener('change', ()=>{preset.value='0';refresh()})
     refresh()
   }
-  const exported = { render, summarize, groups }
+  const exported = { render, summarize, groups, change }
   if (typeof module !== 'undefined') module.exports = exported
   else root.VcgDecemberDashboard = exported
 })(typeof window !== 'undefined' ? window : globalThis)
