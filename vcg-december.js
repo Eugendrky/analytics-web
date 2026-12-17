@@ -343,13 +343,13 @@
       }
       body.append(grid)
       const block = el('section','vcg-events')
-      const events = el('div','event-tiles')
+      const tiles = el('div','event-tiles')
       for (const [key,label] of Object.entries(events)) {
         const metric = summarize(rows,r=>r.events?.[key])
-        events.append(card(label,show(metric),key==='attended'))
+        tiles.append(card(label,show(metric),key==='attended'))
         if (metric.partial) warnings.push(label+' (CRM): '+(metric.value==null?'нет данных за период.':'учтены только заполненные дни.'))
       }
-      block.append(el('h3',null,'Мероприятия по данным CRM'),events)
+      block.append(el('h3',null,'Мероприятия по данным CRM'),tiles)
       body.append(block,fold('Источники заявок',sourceList(rows,total.value,sources)),
         fold('Заявки по периодам',detail(items, group.value)))
       showMarketing()
