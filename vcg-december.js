@@ -164,16 +164,24 @@
     box.append(el('strong',null,text))
     return box
   }
-  function sourceList(rows,total,sources) {
-    const list=el('div','source-list')
+  // quality: weeks of «Качество заявок» inside the period, or null when the project has no such sheet.
+  function sourceList(rows,total,sources,quality) {
+    const list=el('div','source-list'+(quality?' with-quality':''))
     const head=el('div','source-line source-heading')
-    head.append(el('span',null,'Источник'),el('span',null,'Доля заявок'),el('span',null,'Заявки'))
+    head.append(el('span',null,'Источник'),el('span',null,'Заявки'))
+    if (quality) head.append(el('span',null,'Целевые'))
+    head.append(el('span',null,'Доля заявок'))
     list.append(head)
-    const entries=Object.entries(sources).map(([k,label])=>[label,summarize(rows,r=>r.sources[k])])
-    for(const [label,item] of entries.sort((a,b)=>(b[1].value??-1)-(a[1].value??-1))) {
+    const entries=Object.entries(sources).map(([k,label])=>[k,label,summarize(rows,r=>r.sources[k])])
+    for(const [key,label,item] of entries.sort((a,b)=>(b[2].value??-1)-(a[2].value??-1))) {
       const row=el('div','source-line')
       const pct=total && item.value!=null ? fmt(100*item.value/total)+'%' : '—'
-      row.append(el('span',null,label),meter(pct,item.value,total,'current'),el('strong',null,show(item)))
+      row.append(el('span',null,label),el('strong',null,show(item)))
+      if (quality) {
+        const own=quality.filter(q=>q.source===key)
+        row.append(el('strong','target-value',own.length?show(summarize(own,q=>q.target)):'—'))
+      }
+      row.append(meter(pct,item.value,total,'current'))
       list.append(row)
     }
     return list
@@ -350,13 +358,21 @@
         if (metric.partial) warnings.push(label+' (CRM): '+(metric.value==null?'нет данных за период.':'учтены только заполненные дни.'))
       }
       block.append(el('h3',null,'Мероприятия по данным CRM'),tiles)
-      body.append(block,fold('Источники заявок',sourceList(rows,total.value,sources)),
+      // Целевые: weeks of «Качество заявок» that lie inside the period, like CRM intervals.
+      const allQuality=data.quality||null
+      const quality=allQuality&&allQuality.filter(q=>q.date>=from.value&&(q.end||q.date)<=to.value)
+      if (allQuality) {
+        const cut=[...new Set(allQuality.filter(q=>q.end&&q.date<=to.value&&q.end>=from.value&&!quality.includes(q)).map(q=>day(q.date)+'–'+day(q.end)))]
+        if (cut.length) warnings.push('Целевые (лист «Качество заявок»): не включены недели, выходящие за период: '+cut.join(', ')+'.')
+      }
+      body.append(block,fold('Источники заявок',sourceList(rows,total.value,sources,quality)),
         fold('Заявки по периодам',detail(items, group.value)))
       showMarketing()
       const notes = el('div', 'report-notes')
       for (const line of [...(data.ownerNotes || []), ...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
         'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
+        ...(allQuality ? ['Целевые — из листа «Качество заявок»: сумма недель, целиком попавших в выбранный период. «Источник не указан» = «Без источника».'] : []),
         'В каждой строке маркетинга длина полосы показывает отношение к большему значению пары. В режиме без сравнения используется максимум за доступные месяцы. Для доходимости шкала до 100%.',
         'Маркетинг доступен только по месяцам. Интервалы CRM без дневной разбивки учитываются целиком.'
       ]) notes.append(el('p', 'vcg-small', line))
