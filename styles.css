@@ -1,4 +1,4 @@
-/* One look for every tab and project (VCG Club style), light and dark.
+/* One look for every tab and project, always light.
    Components use these tokens only: no colours written in place. */
 :root {
   --bg: #eef0eb;             /* warm light grey-green */
@@ -25,34 +25,7 @@
   --warn-bg: #fbf5e4; --warn-line: #eadfbb; --warn-text: #74592a;
   --radius: 20px;
   --radius-lg: 24px;
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1411;
-    --surface: #171e1a;
-    --surface-2: #1d2621;
-    --text: #e6ede7;
-    --muted: #97a59b;
-    --line: #27322c;
-    --line-soft: #222c26;
-    --accent: #8fd1a8;
-    --accent-ink: #c9ecd4;
-    --accent-soft: #1b2b23;
-    --accent-line: #2d4a3b;
-    --accent-fill: #3d5a2a;
-    --lime: #b9dc7c;
-    --lime-ink: #1b3312;
-    --hl-bg: #24584a;
-    --hl-text: #eef6ef;
-    --chart: #5fa883;
-    --chart-soft: #3c5446;
-    --track: #24302a;
-    --good: #86d77f;
-    --bad: #fb923c;
-    --warn-bg: #2a2414; --warn-line: #4a3e1e; --warn-text: #e7d29c;
-  }
+  color-scheme: light;   /* always light: easier to read than dark on dark, whatever the system theme */
 }
 
 * { box-sizing: border-box; }
