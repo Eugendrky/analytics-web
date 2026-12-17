@@ -505,6 +505,52 @@
     }
   }
 
+  // «Обновить из таблиц»: owner only, re-reads the tables bound to the project and redraws the report.
+  let refreshNote = null // { projectId, text } — shown after the redraw
+  function refreshText(result) {
+    if (result.status === 'updated') {
+      const c = result.counts || {}
+      const parts = [c.periods && 'новых периодов: ' + c.periods, c.changed && 'изменено значений: ' + c.changed, c.filled && 'заполнено пустых: ' + c.filled,
+        result.added?.length && 'новые показатели: ' + result.added.join(', ')].filter(Boolean)
+      return 'Обновлено' + (parts.length ? ' — ' + parts.join(', ') : '') + '.'
+    }
+    if (result.status === 'unchanged') return 'Изменений в таблицах нет.'
+    if (result.status === 'refused') return 'Не сохранено: в таблицах пропали данные, которые уже есть в отчёте (' + (result.lost || []).join(', ') + '). Если так задумано, подтвердите через /vcg или /sheets в боте.'
+    if (result.status === 'unreadable') return 'Не удалось прочитать таблицы. Проверьте, что они открыты по ссылке на просмотр.'
+    if (result.status === 'no_tables') return 'К проекту не привязаны таблицы: привяжите их командой /sheets в боте.'
+    return 'Таблицы уже обновляются. Попробуйте через минуту.'
+  }
+  function addRefreshControl(anchor, projectId) {
+    if (!anchor || !projectId) return
+    const box = document.createElement('div')
+    box.className = 'table-refresh'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn small'
+    button.textContent = 'Обновить из таблиц'
+    const note = document.createElement('span')
+    note.className = 'table-refresh-note'
+    if (refreshNote?.projectId === projectId) note.textContent = refreshNote.text
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      button.textContent = 'Читаю таблицы…'
+      note.textContent = ''
+      let text
+      try {
+        text = refreshText(await api(`/projects/${encodeURIComponent(projectId)}/tables/refresh`, { method: 'POST' }))
+      } catch (error) {
+        text = error.status === 429 ? 'Обновлять можно не чаще раза в минуту.' : 'Не удалось обновить. Попробуйте позже.'
+      }
+      refreshNote = { projectId, text }
+      button.disabled = false
+      button.textContent = 'Обновить из таблиц'
+      note.textContent = text
+      loadReport()
+    })
+    box.append(button, note)
+    anchor.append(box)
+  }
+
   function renderReport(report) {
     const visual = report.visual || {}
     activeReport = report
@@ -516,6 +562,10 @@
     $('auto-dashboard-tab').hidden = !report.autoDashboard
     $('auto-dashboard-panel').hidden = !report.autoDashboard
     window.AutoDashboard?.render($('auto-dashboard-panel'), report.autoDashboard)
+    if (!shareToken && !report.shared) {
+      if (report.vcgDecember) addRefreshControl($('vcg-december-panel').querySelector('.vcg-heading'), report.project?.id)
+      if (report.autoDashboard?.tables) addRefreshControl($('auto-dashboard-panel').querySelector('.panel'), report.project?.id)
+    }
     $('verdict').textContent = visual.verdict || ''
     $('verdict-panel').hidden = !$('verdict').textContent
     $('source-order').value = visual.sourcePerformance?.some(item => numeric(item.amount)) ? 'amount'
