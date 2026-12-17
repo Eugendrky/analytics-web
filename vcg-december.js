@@ -169,7 +169,7 @@
     const list=el('div','source-list'+(quality?' with-quality':''))
     const head=el('div','source-line source-heading')
     head.append(el('span',null,'Источник'),el('span',null,'Заявки'))
-    if (quality) head.append(el('span',null,'Целевые'))
+    if (quality) head.append(el('span',null,'Целевые'),el('span',null,'Нецелевые'))
     head.append(el('span',null,'Доля заявок'))
     list.append(head)
     const entries=Object.entries(sources).map(([k,label])=>[k,label,summarize(rows,r=>r.sources[k])])
@@ -179,7 +179,8 @@
       row.append(el('span',null,label),el('strong',null,show(item)))
       if (quality) {
         const own=quality.filter(q=>q.source===key)
-        row.append(el('strong','target-value',own.length?show(summarize(own,q=>q.target)):'—'))
+        row.append(el('strong','target-value',own.length?show(summarize(own,q=>q.target)):'—'),
+          el('strong','other-value',own.length?show(summarize(own,q=>q.other)):'—'))
       }
       row.append(meter(pct,item.value,total,'current'))
       list.append(row)
@@ -372,7 +373,7 @@
       for (const line of [...(data.ownerNotes || []), ...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
         'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
-        ...(allQuality ? ['Целевые — из листа «Качество заявок»: сумма недель, целиком попавших в выбранный период. «Источник не указан» = «Без источника».'] : []),
+        ...(allQuality ? ['Целевые и нецелевые — из листа «Качество заявок»: сумма недель, целиком попавших в выбранный период. «Источник не указан» = «Без источника».'] : []),
         'В каждой строке маркетинга длина полосы показывает отношение к большему значению пары. В режиме без сравнения используется максимум за доступные месяцы. Для доходимости шкала до 100%.',
         'Маркетинг доступен только по месяцам. Интервалы CRM без дневной разбивки учитываются целиком.'
       ]) notes.append(el('p', 'vcg-small', line))
