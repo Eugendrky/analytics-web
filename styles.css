@@ -370,3 +370,6 @@ main { max-width: 1440px; margin: 0 auto; padding: 24px; }
 
 .table-refresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
 .table-refresh-note { color: var(--muted); font-size: 13px; max-width: 60ch; }
+.unplaced-list>p{margin:0;padding:12px 22px 4px}
+.unplaced-list .vcg-table th:first-child{position:sticky;left:0;background:var(--surface);text-align:left}
+.unplaced-list .vcg-table thead th:first-child{background:var(--surface-2)}

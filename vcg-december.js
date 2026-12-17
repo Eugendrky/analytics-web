@@ -165,6 +165,32 @@
     return box
   }
   // quality: weeks of «Качество заявок» inside the period, or null when the project has no such sheet.
+  // Data the bot read from new sheets but has no place for yet: metric × period, as in the table.
+  const UNPLACED='Новые данные из таблиц — ещё не распределены'
+  function unplacedPanel(unplaced, from, to) {
+    const panel=el('div','unplaced-list')
+    const all=Object.keys(unplaced.periods).sort()
+    const inside=all.filter(id=>id.slice(0,10)>=from&&id.slice(11)<=to)
+    const ids=(inside.length?inside:all).slice(-12)
+    const span=id=>{const [a,b]=id.split('/');return a===b?day(a):day(a)+'–'+day(b)}
+    panel.append(el('p','vcg-small','Бот прочитал эти данные'+(unplaced.sheets?.length?' из листов '+unplaced.sheets.map(t=>'«'+t+'»').join(', '):'')+
+      ', но пока не знает, куда их поставить в отчёте. Напишите, куда добавить, — появится постоянное правило.'+
+      (inside.length?'':' За выбранные даты данных нет — показаны последние периоды.')+(((inside.length?inside:all).length>12)?' Показаны последние 12 периодов.':'')))
+    const wrapper=el('div','table-scroll'); wrapper.tabIndex=0
+    const table=el('table','vcg-table'), thead=el('thead'), head=el('tr')
+    for (const title of ['Показатель',...ids.map(span)]) { const cell=el('th',null,title); cell.scope='col'; head.append(cell) }
+    thead.append(head)
+    const body=el('tbody')
+    const value=(v,unit)=>v==null?'—':unit==='pct'?fmt(v*100)+'%':unit==='usd'?'$'+fmt(v):fmt(v)
+    for (const [key,{label,unit}] of Object.entries(unplaced.labels)) {
+      if (!ids.some(id=>unplaced.periods[id]?.[key]!=null)) continue
+      const row=el('tr'), name=el('th',null,label); name.scope='row'
+      row.append(name,...ids.map(id=>el('td',null,value(unplaced.periods[id]?.[key],unit))))
+      body.append(row)
+    }
+    table.append(thead,body); wrapper.append(table); panel.append(wrapper)
+    return panel
+  }
   function sourceList(rows,total,sources,quality) {
     const list=el('div','source-list'+(quality?' with-quality':''))
     const head=el('div','source-line source-heading')
@@ -346,7 +372,7 @@
         const node = el('details','vcg-panel')
         const summary = el('summary',null,title)
         summary.style.cursor = 'pointer'
-        node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title.startsWith('Маркетинг · '))
+        node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title===UNPLACED || title.startsWith('Маркетинг · '))
         node.append(summary,content)
         return node
       }
@@ -368,6 +394,7 @@
       }
       body.append(block,fold('Источники заявок',sourceList(rows,total.value,sources,quality)),
         fold('Заявки по периодам',detail(items, group.value)))
+      if (data.unplaced) body.append(fold(UNPLACED,unplacedPanel(data.unplaced,from.value,to.value)))
       showMarketing()
       const notes = el('div', 'report-notes')
       for (const line of [...(data.ownerNotes || []), ...warnings,
