@@ -20,6 +20,7 @@
   ]
   const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
   const fmt = value => value == null ? '—' : nf.format(value)
+  const share = (part, whole) => whole ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(100 * part / whole) + '%' : '—'
   const day = date => date.slice(8) + '.' + date.slice(5, 7)
   const addDays = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
   function summarize(rows, getter) {
@@ -90,20 +91,21 @@
     }
     return panel
   }
-  function chart(items) {
-    const panel = section('Динамика заявок')
+  function chart(items, key, title) {
+    const value = g => key ? g.statuses[key] : g.leads
+    const panel = section(title || 'Динамика заявок')
     const scroll = el('div', 'vcg-chart-scroll')
     const plot = el('div', 'vcg-chart')
     plot.setAttribute('role', 'list')
-    const max = Math.max(1, ...items.map(g => g.leads.value || 0))
+    const max = Math.max(1, ...items.map(g => value(g).value || 0))
     for (const g of items) {
       const item = el('div', 'vcg-chart-col')
       item.setAttribute('role', 'listitem')
-      item.setAttribute('aria-label', g.label + ': ' + show(g.leads))
+      item.setAttribute('aria-label', g.label + ': ' + show(value(g)))
       const space = el('div', 'vcg-chart-space')
       const fill = el('div', 'vcg-chart-fill')
-      fill.style.height = (100 * (g.leads.value || 0) / max) + '%'
-      fill.append(el('span', null, show(g.leads)))
+      fill.style.height = (100 * (value(g).value || 0) / max) + '%'
+      fill.append(el('span', null, show(value(g))))
       space.append(fill)
       item.append(space, el('span', 'vcg-chart-label', g.label))
       plot.append(item)
@@ -214,7 +216,7 @@
     }
     return list
   }
-  function marketingPanel(months, key, compare, extra = {}) {
+  function marketingPanel(months, key, compare, extra = {}, only = null) {
     const data=months[key]
     const prev=new Date(Date.UTC(+key.slice(0,4),+key.slice(5)-2,1)).toISOString().slice(0,7)
     const previous=compare?months[prev]:null
@@ -236,6 +238,7 @@
       ['Инвестиционный интерес',['investmentContacted','investmentConfirmed','investmentAgents']],
       ['Другие показатели',other]
     ]) {
+      if (only && !only.includes(title)) continue
       let started=false
       for(const k of keys) {
         const a=data[k], b=previous?.[k]
@@ -263,6 +266,60 @@
     }
     return panel
   }
+  // «Выводы» of the Marketing and Sales tabs: numbers counted on the server, wording by the model or by rules.
+  function insightsPanel(item) {
+    const panel = el('article', 'vcg-box vcg-insights')
+    panel.append(el('h3', null, item?.source === 'ai' ? 'Выводы ИИ' : 'Выводы'))
+    if (!item || item.empty) {
+      panel.append(el('p', 'vcg-small', 'Пока не с чем сравнить: нужны полные данные CRM за две недели или за два одинаковых отрезка месяцев.'))
+      return panel
+    }
+    const list = (title, lines, cls) => {
+      if (!lines?.length) return
+      const box = el('div', 'insight-group ' + cls)
+      box.append(el('h4', null, title))
+      const ul = el('ul')
+      for (const line of lines) ul.append(el('li', null, line))
+      box.append(ul)
+      panel.append(box)
+    }
+    for (const period of item.periods || []) {
+      const box = el('div', 'insight-period')
+      box.append(el('p', 'insight-title', period.title))
+      panel.append(box)
+      list('Выросло', period.up, 'up')
+      list('Просело', period.down, 'down')
+      list('Без изменений', period.same, 'same')
+    }
+    list('Узкое место', item.problems, 'problems')
+    list('Что сделать', item.recommendations, 'actions')
+    if (item.source !== 'ai') panel.append(el('p', 'vcg-small', 'Сформулировано по правилам; ИИ перепишет выводы после следующего обновления таблиц.'))
+    return panel
+  }
+  // Leads that reached a stage or went further (current statuses: a resident or investor has passed every stage).
+  const reach = { questionnaire: ['questionnaire','scheduled','interviewed','transferred','resident','investor'], scheduled: ['scheduled','interviewed','transferred','resident','investor'],
+    interviewed: ['interviewed','transferred','resident','investor'], transferred: ['transferred','resident','investor'] }
+  function funnelPanel(rows, total) {
+    const panel = section('Воронка: дошли до этапа')
+    let prev = total
+    const line = (label, value, base) => {
+      const row = el('div', 'vcg-bar-row funnel-row')
+      const track = el('span', 'vcg-bar-track')
+      const fill = el('span', 'vcg-bar-fill')
+      fill.style.width = (total ? 100 * (value || 0) / total : 0) + '%'
+      track.append(fill)
+      const conv = base ? share(value, base) + ' от предыдущего' : ''
+      row.append(el('span', 'vcg-bar-label', label), track, el('strong', null, fmt(value)), el('span', 'funnel-conv', conv))
+      panel.append(row)
+    }
+    line('Заявки', total, null)
+    for (const key of stages) {
+      const value = summarize(rows, r => reach[key].reduce((s, k) => s + (r.statuses[k] ?? 0), 0)).value
+      line(statusNames[key], value, prev)
+      prev = value
+    }
+    return panel
+  }
   function render(container, data) {
     if (!container) return
     const previous = {
@@ -287,6 +344,21 @@
     const stamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(data.asOf))
     const badge = el('span', 'vcg-badge', (data.mode === 'telegram' ? 'Обновлено через Telegram · ' : data.mode === 'live' ? 'Из Google Таблиц · ' : data.mode === 'stale' ? 'Последний сохранённый срез · ' : 'Срез таблиц · ') + stamp)
     header.append(titles, badge)
+    const tabs = el('nav', 'vcg-tabs')
+    tabs.setAttribute('aria-label', 'Разделы отчёта')
+    const modes = [['all', 'Общий'], ['marketing', 'Маркетинг'], ['sales', 'Продажи']]
+    let mode = modes.some(m => m[0] === container.dataset.vcgMode) ? container.dataset.vcgMode : 'all'
+    for (const [value, name] of modes) {
+      const button = el('button', 'vcg-tab', name)
+      button.type = 'button'; button.dataset.vcgMode = value
+      button.setAttribute('aria-pressed', String(value === mode))
+      button.addEventListener('click', () => {
+        mode = container.dataset.vcgMode = value
+        for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.vcgMode === mode))
+        refresh()
+      })
+      tabs.append(button)
+    }
     const controls = el('div', 'vcg-box vcg-controls')
     const from = el('input')
     from.type = 'date'; from.min = first; from.max = last; from.value = previous.from >= first && previous.from <= last ? previous.from : all[0].date; from.dataset.vcgFrom = ''
@@ -324,7 +396,7 @@
     })
     controls.append(field('Период',preset),field('С', from), field('По', to), field('Группировка', group))
     const body = el('div', 'vcg-body')
-    container.append(header, controls, body)
+    container.append(header, tabs, controls, body)
     const sectionStates=new Map()
     function refresh() {
       for (const section of body.querySelectorAll('details')) sectionStates.set(section.firstChild.textContent,section.open)
@@ -337,8 +409,16 @@
       if(data.syncIssue) body.append(el('p','vcg-alert',data.syncIssue))
       if(data.newLabels?.length) body.append(el('p','vcg-small','Новые строки в таблицах, добавлены в отчёт: '+data.newLabels.map(n=>n.label).join(', ')+'.'))
       const visibleMonths=Object.keys(months).sort().filter(m=>m>=from.value.slice(0,7)&&m<=to.value.slice(0,7)&&Object.values(months[m]).some(v=>v!=null))
+      if (mode !== 'all') body.append(insightsPanel(data.insights?.[mode]))
       function showMarketing() {
-        for(const m of visibleMonths) body.append(fold('Маркетинг · '+monthName(m)+' · данные за месяц',marketingPanel(months,m,group.value!=='day' && from.value!==to.value,extraMarketing)))
+        const compare=group.value!=='day' && from.value!==to.value
+        for(const m of visibleMonths) {
+          if (mode==='sales') {
+            const panel=marketingPanel(months,m,compare,extraMarketing,['Инвестиционный интерес'])
+            if (panel.childNodes.length) body.append(fold('Инвестиционный интерес · '+monthName(m),panel))
+          } else body.append(fold('Маркетинг · '+monthName(m)+' · данные за месяц',marketingPanel(months,m,compare,extraMarketing,
+            mode==='marketing'?['Расходы','Заявки и стоимость','Мероприятия','Переходы и посещения','Другие показатели']:null)))
+        }
       }
       const rows=all.filter(r=>r.date>=from.value && (r.end||r.date)<=to.value)
       const cuts=all.filter(r=>r.end && r.date<=to.value && r.end>=from.value && !rows.includes(r))
@@ -353,7 +433,7 @@
       const total = summarize(rows, r => r.leads)
       const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, summarize(rows, r => r.statuses[key])]))
       const kpis = el('div', 'vcg-kpis')
-      kpis.append(card('Всего заявок', show(total), false),
+      if (mode==='all') kpis.append(card('Всего заявок', show(total), false),
         card('Анкета заполнена', show(stats.questionnaire), false),
         card('Назначено интервью', show(stats.scheduled), false),
         card('Проведено интервью', show(stats.interviewed), false),
@@ -367,13 +447,15 @@
       if (rows.reduce((n,r)=>n+1+(r.end?(Date.parse(r.end)-Date.parse(r.date))/86400000:0),0) !== coverage) warnings.push('Есть дни без данных; отсутствующие дни не считаются нулями.')
       const items = groups(rows, group.value)
       const grid = el('div', 'vcg-charts')
-      grid.append(chart(items), barPanel('Текущие этапы заявок', rows, statuses, (r,k) => r.statuses[k], total.value))
+      if (mode==='sales') grid.append(funnelPanel(rows, total.value), barPanel('Сейчас на этапе', rows, statuses, (r,k) => r.statuses[k], total.value))
+      else if (mode==='marketing') { const wide=chart(items); wide.style.gridColumn='1 / -1'; grid.append(wide) }
+      else grid.append(chart(items), barPanel('Текущие этапы заявок', rows, statuses, (r,k) => r.statuses[k], total.value))
       body.append(kpis)
       function fold(title, content) {
         const node = el('details','vcg-panel')
         const summary = el('summary',null,title)
         summary.style.cursor = 'pointer'
-        node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title===UNPLACED || title.startsWith('Маркетинг · '))
+        node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title===UNPLACED || title.startsWith('Маркетинг · ') || title.startsWith('Инвестиционный интерес · '))
         node.append(summary)
         if(content) node.append(content)
         return node
@@ -401,14 +483,43 @@
       const sourcePanel=fold('Источники заявок',null)
       if(partialWeeks.length) sourcePanel.append(el('p','vcg-small quality-note','Качество заявок: '+partialWeeks.join(', ')+' · неполная неделя. Учтены доступные значения за неделю, CRM по '+day(last)+'.'))
       sourcePanel.append(sourceList(rows,total.value,sources,quality))
-      body.append(block,sourcePanel,
-        fold('Заявки по периодам',detail(items, group.value)))
-      if (data.unplaced) body.append(fold(UNPLACED,unplacedPanel(data.unplaced,from.value,to.value)))
-      showMarketing()
+      if (mode==='marketing') {
+        const target=quality&&quality.length?summarize(quality,q=>q.target):null
+        const qualityTotal=quality&&quality.length?summarize(quality,q=>q.total).value:null
+        const spend=summarize(visibleMonths.filter(m=>months[m].spend!=null),m=>months[m].spend)
+        const attended=summarize(rows,r=>r.events?.attended)
+        kpis.append(card('Всего заявок', show(total), false),
+          card('Целевые', target?show(target):'—', false),
+          card('Доля целевых', target?.value!=null&&qualityTotal?share(target.value,qualityTotal):'—', false),
+          card('Расходы'+(spend.value!=null?' · '+visibleMonths.filter(m=>months[m].spend!=null).length+' мес.':''), spend.value!=null?'$'+fmt(spend.value):'—', false),
+          card('Посетили мероприятия', show(attended), true))
+        body.append(sourcePanel, block)
+        showMarketing()
+        if (data.unplaced) body.append(fold(UNPLACED,unplacedPanel(data.unplaced,from.value,to.value)))
+      } else if (mode==='sales') {
+        const reached=summarize(rows,r=>reach.transferred.reduce((s,k)=>s+(r.statuses[k]??0),0))
+        kpis.append(card('Всего заявок', show(total), false),
+          card('Проведено интервью', show(stats.interviewed), false),
+          card('Передано в коммерцию', show(stats.transferred), true),
+          card('Резиденты', show(stats.resident), false),
+          card('Инвесторы', show(stats.investor), false),
+          card('Дошли до коммерции', share(reached.value||0,total.value), false))
+        const dynamics=el('div','vcg-charts')
+        dynamics.append(chart(items,'transferred','Передано в коммерцию по периодам'), chart(items,'interviewed','Проведено интервью по периодам'))
+        body.append(dynamics, fold('Заявки по периодам',detail(items, group.value)))
+        showMarketing()
+      } else {
+        body.append(block,sourcePanel,
+          fold('Заявки по периодам',detail(items, group.value)))
+        if (data.unplaced) body.append(fold(UNPLACED,unplacedPanel(data.unplaced,from.value,to.value)))
+        showMarketing()
+      }
       const notes = el('div', 'report-notes')
       for (const line of [...(data.ownerNotes || []), ...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
         'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
+        ...(mode==='sales' ? ['Воронка «дошли до этапа»: заявки на этом этапе и дальше; резиденты и инвесторы считаются прошедшими все этапы, «Закрыто» и «Вернуться в сезон» — нет.'] : []),
+        ...(mode!=='all' ? ['Выводы сравнивают последние полные данные CRM (неделя или 7 дней, месяц с начала против тех же дней прошлого месяца), а не выбранный период. Числа считает код; ИИ только формулирует, и ответ с числом, которого нет в расчёте, отбрасывается.'] : []),
         ...(data.legacyMonths ? ['Из прежнего среза «По месяцам» (этих данных нет в таблицах): ' + Object.entries(data.legacyMonths).sort().map(([m,keys])=>monthName(m)+' — '+keys.map(k=>(marketing.find(x=>x[0]===k)||[k,data.labels?.marketing?.[k]?.label||k])[1]).join(', ')).join('; ')+'.'] : []),
         ...(allQuality ? ['Целевые, нецелевые и «В работе»: полные недели из листа «Качество заявок» и текущая неполная неделя, если выбран период с её начала по последнюю дату CRM. «Источник не указан» = «Без источника».'] : []),
         'В каждой строке маркетинга длина полосы показывает отношение к большему значению пары. В режиме без сравнения используется максимум за доступные месяцы. Для доходимости шкала до 100%.',

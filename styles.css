@@ -377,3 +377,18 @@ main { max-width: 1440px; margin: 0 auto; padding: 24px; }
 .source-list.with-quality{overflow-x:auto}
 .source-list.with-quality .source-line{min-width:510px}
 .quality-note{padding:10px 22px;margin:0;background:var(--surface-2)}
+
+/* VCG tabs: Общий · Маркетинг · Продажи (same period controls), and «Выводы». */
+.vcg-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.vcg-tab { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px; padding: 9px 18px; font: inherit; font-weight: 650; cursor: pointer; }
+.vcg-tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--hl-text); }
+.vcg-insights { margin-bottom: 16px; }
+.vcg-insights .insight-title { margin: 12px 0 4px; font-weight: 700; color: var(--accent); }
+.vcg-insights .insight-group h4 { margin: 8px 0 2px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vcg-insights ul { margin: 0; padding-left: 18px; }
+.vcg-insights li { margin: 3px 0; }
+.vcg-insights .up li::marker { color: var(--accent); }
+.vcg-insights .down li::marker { color: var(--bad); }
+.vcg-insights .actions { background: var(--surface-2); border-radius: 14px; padding: 4px 14px 10px; margin-top: 10px; }
+.funnel-row { grid-template-columns: minmax(130px, 1fr) minmax(40px, 1.35fr) minmax(30px,auto) minmax(110px,auto); }
+.funnel-conv { color: var(--muted); font-size: 12px; text-align: right; }
