@@ -195,7 +195,7 @@
     const list=el('div','source-list'+(quality?' with-quality':''))
     const head=el('div','source-line source-heading')
     head.append(el('span',null,'Источник'),el('span',null,'Заявки'))
-    if (quality) head.append(el('span',null,'Целевые'),el('span',null,'Нецелевые'))
+    if (quality) head.append(el('span',null,'Целевые'),el('span',null,'Нецелевые'),el('span',null,'В работе'))
     head.append(el('span',null,'Доля заявок'))
     list.append(head)
     const entries=Object.entries(sources).map(([k,label])=>[k,label,summarize(rows,r=>r.sources[k])])
@@ -206,7 +206,8 @@
       if (quality) {
         const own=quality.filter(q=>q.source===key)
         row.append(el('strong','target-value',own.length?show(summarize(own,q=>q.target)):'—'),
-          el('strong','other-value',own.length?show(summarize(own,q=>q.other)):'—'))
+          el('strong','other-value',own.length?show(summarize(own,q=>q.other)):'—'),
+          el('strong','work-value',own.length?show(summarize(own,q=>q.work)):'—'))
       }
       row.append(meter(pct,item.value,total,'current'))
       list.append(row)
@@ -373,7 +374,8 @@
         const summary = el('summary',null,title)
         summary.style.cursor = 'pointer'
         node.open=sectionStates.get(title) ?? (title==='Источники заявок' || title==='Заявки по периодам' || title===UNPLACED || title.startsWith('Маркетинг · '))
-        node.append(summary,content)
+        node.append(summary)
+        if(content) node.append(content)
         return node
       }
       body.append(grid)
@@ -387,12 +389,19 @@
       block.append(el('h3',null,'Мероприятия по данным CRM'),tiles)
       // Целевые: weeks of «Качество заявок» that lie inside the period, like CRM intervals.
       const allQuality=data.quality||null
-      const quality=allQuality&&allQuality.filter(q=>q.date>=from.value&&(q.end||q.date)<=to.value)
+      // Only include a trailing partial week at the CRM frontier, never in a historical slice.
+      const asOfDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date(data.asOf))
+      const trailing=q=>to.value===last && q.date<=last && last<q.end && q.date<=asOfDay && asOfDay<=q.end
+      const quality=allQuality&&allQuality.filter(q=>q.date>=from.value&&((q.end||q.date)<=to.value||trailing(q)))
+      const partialWeeks=[...new Set((quality||[]).filter(trailing).map(q=>day(q.date)+'–'+day(q.end)))]
       if (allQuality) {
         const cut=[...new Set(allQuality.filter(q=>q.end&&q.date<=to.value&&q.end>=from.value&&!quality.includes(q)).map(q=>day(q.date)+'–'+day(q.end)))]
         if (cut.length) warnings.push('Целевые (лист «Качество заявок»): не включены недели, выходящие за период: '+cut.join(', ')+'.')
       }
-      body.append(block,fold('Источники заявок',sourceList(rows,total.value,sources,quality)),
+      const sourcePanel=fold('Источники заявок',null)
+      if(partialWeeks.length) sourcePanel.append(el('p','vcg-small quality-note','Качество заявок: '+partialWeeks.join(', ')+' · неполная неделя. Учтены доступные значения за неделю, CRM по '+day(last)+'.'))
+      sourcePanel.append(sourceList(rows,total.value,sources,quality))
+      body.append(block,sourcePanel,
         fold('Заявки по периодам',detail(items, group.value)))
       if (data.unplaced) body.append(fold(UNPLACED,unplacedPanel(data.unplaced,from.value,to.value)))
       showMarketing()
@@ -400,7 +409,7 @@
       for (const line of [...(data.ownerNotes || []), ...warnings,
         'Заявки считаются по строке «Итого заявок» и датам CRM. Часовой пояс: Пхукет (UTC+7).',
         'Этапы показывают текущий статус заявок, а не историю переходов. Источники определяются по меткам CRM.',
-        ...(allQuality ? ['Целевые и нецелевые — из листа «Качество заявок»: сумма недель, целиком попавших в выбранный период. «Источник не указан» = «Без источника».'] : []),
+        ...(allQuality ? ['Целевые, нецелевые и «В работе»: полные недели из листа «Качество заявок» и текущая неполная неделя, если выбран период с её начала по последнюю дату CRM. «Источник не указан» = «Без источника».'] : []),
         'В каждой строке маркетинга длина полосы показывает отношение к большему значению пары. В режиме без сравнения используется максимум за доступные месяцы. Для доходимости шкала до 100%.',
         'Маркетинг доступен только по месяцам. Интервалы CRM без дневной разбивки учитываются целиком.'
       ]) notes.append(el('p', 'vcg-small', line))
