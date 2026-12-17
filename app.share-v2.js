@@ -681,8 +681,10 @@
         option.value = item.id
         return option
       }))
-      if (directions.some(item => item.id === previous)) select.value = previous
-      select.hidden = !directions.length
+      // One direction (usually «Общее») shows the same as «Все направления»: no choice to offer.
+      if (directions.length > 1 && directions.some(item => item.id === previous)) select.value = previous
+      else if (directions.length < 2) select.value = ''
+      select.hidden = directions.length < 2
     } catch (_) {
       select.hidden = true
       select.value = ''
