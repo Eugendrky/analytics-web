@@ -361,7 +361,10 @@
     }
   }
 
+  // A project with its own dashboard (VCG Club) shows only it: the other tabs are built from old uploads.
+  const IMPORT_VIEWS = ['overview', 'marketing', 'sales']
   function setView(view) {
+    if (IMPORT_VIEWS.includes(view) && activeReport?.vcgDecember) view = 'vcg-december'
     if (view === 'monthly' && $('monthly-sheet-tab').hidden) view = 'overview'
     if (view === 'vcg-december' && $('vcg-december-tab').hidden) view = 'overview'
     if (view === 'auto-dashboard' && $('auto-dashboard-tab').hidden) view = 'overview'
@@ -558,6 +561,7 @@
     renderMonthlySheet(report.monthlySheet, report.importedMonths)
     $('vcg-december-tab').hidden = !report.vcgDecember
     $('vcg-december-panel').hidden = !report.vcgDecember
+    for (const view of IMPORT_VIEWS) document.querySelector('[data-view="' + view + '"]').hidden = Boolean(report.vcgDecember)
     window.VcgDecemberDashboard?.render($('vcg-december-panel'), report.vcgDecember)
     $('auto-dashboard-tab').hidden = !report.autoDashboard
     $('auto-dashboard-panel').hidden = !report.autoDashboard
@@ -659,6 +663,7 @@
       renderReport(report)
       // A project fed only by tables (/sheets) has nothing on the other tabs: open its dashboard.
       if (!report.entriesCount && report.autoDashboard && !report.vcgDecember && !report.monthlySheet) setView('auto-dashboard')
+      if (report.vcgDecember) setView('vcg-december')
     } catch (error) {
       if (seq !== requestSeq || error.message === 'session_expired') return
       if (error.message === 'link_not_found') return setState('Ссылка больше не действует: срок истёк или её отозвали. Попросите новую у того, кто ею поделился.')
