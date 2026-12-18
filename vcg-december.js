@@ -23,11 +23,7 @@
   const share = (part, whole) => whole ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(100 * part / whole) + '%' : '—'
   const day = date => date.slice(8) + '.' + date.slice(5, 7)
   const addDays = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
-  function summarize(rows, getter) {
-    const values = rows.map(getter)
-    const known = values.filter(v => typeof v === 'number' && Number.isFinite(v))
-    return { value: known.length ? known.reduce((sum, v) => sum + v, 0) : null, partial: known.length !== values.length }
-  }
+  const { summarize, reportQuality } = typeof module !== 'undefined' ? require('./report-quality') : root.ReportQuality
   const show = item => fmt(item?.value)
   const eventNames = { registered: 'Зарегистрировались', attended: 'Посетили' }
   // Known keys keep the site's wording; a row the bot found in the tables keeps its own name.
@@ -299,6 +295,7 @@
   // Leads that reached a stage or went further (current statuses: a resident or investor has passed every stage).
   const reach = { questionnaire: ['questionnaire','scheduled','interviewed','transferred','resident','investor'], scheduled: ['scheduled','interviewed','transferred','resident','investor'],
     interviewed: ['interviewed','transferred','resident','investor'], transferred: ['transferred','resident','investor'] }
+  const reachedCount = (row, key) => summarize(reach[key], k => row.statuses[k]).value
   function funnelPanel(rows, total) {
     const panel = section('Воронка: дошли до этапа')
     let prev = total
@@ -308,13 +305,13 @@
       const fill = el('span', 'vcg-bar-fill')
       fill.style.width = (total ? 100 * (value || 0) / total : 0) + '%'
       track.append(fill)
-      const conv = base ? share(value, base) + ' от предыдущего' : ''
+      const conv = base && value != null ? share(value, base) + ' от предыдущего' : ''
       row.append(el('span', 'vcg-bar-label', label), track, el('strong', null, fmt(value)), el('span', 'funnel-conv', conv))
       panel.append(row)
     }
     line('Заявки', total, null)
     for (const key of stages) {
-      const value = summarize(rows, r => reach[key].reduce((s, k) => s + (r.statuses[k] ?? 0), 0)).value
+      const value = summarize(rows, r => reachedCount(r,key)).value
       line(statusNames[key], value, prev)
       prev = value
     }
@@ -471,21 +468,20 @@
       block.append(el('h3',null,'Мероприятия по данным CRM'),tiles)
       // Целевые: weeks of «Качество заявок» that lie inside the period, like CRM intervals.
       const allQuality=data.quality||null
-      // Only include a trailing partial week at the CRM frontier, never in a historical slice.
-      const asOfDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date(data.asOf))
-      const trailing=q=>to.value===last && q.date<=last && last<q.end && q.date<=asOfDay && asOfDay<=q.end
-      const quality=allQuality&&allQuality.filter(q=>q.date>=from.value&&((q.end||q.date)<=to.value||trailing(q)))
-      const partialWeeks=[...new Set((quality||[]).filter(trailing).map(q=>day(q.date)+'–'+day(q.end)))]
+      const result=reportQuality(data,from.value,to.value)
+      const quality=allQuality && result.items
+      const partialWeeks=[...new Set(result.trailing.map(q=>day(q.date)+'–'+day(q.end)))]
       if (allQuality) {
-        const cut=[...new Set(allQuality.filter(q=>q.end&&q.date<=to.value&&q.end>=from.value&&!quality.includes(q)).map(q=>day(q.date)+'–'+day(q.end)))]
+        const cut=[...new Set(result.cut.map(q=>day(q.date)+'–'+day(q.end)))]
         if (cut.length) warnings.push('Целевые (лист «Качество заявок»): не включены недели, выходящие за период: '+cut.join(', ')+'.')
       }
       const sourcePanel=fold('Источники заявок',null)
       if(partialWeeks.length) sourcePanel.append(el('p','vcg-small quality-note','Качество заявок: '+partialWeeks.join(', ')+' · неполная неделя. Учтены доступные значения за неделю, CRM по '+day(last)+'.'))
+      for(const note of result.notes) sourcePanel.append(el('p','vcg-small quality-warning',note))
       sourcePanel.append(sourceList(rows,total.value,sources,quality))
       if (mode==='marketing') {
-        const target=quality&&quality.length?summarize(quality,q=>q.target):null
-        const qualityTotal=quality&&quality.length?summarize(quality,q=>q.total).value:null
+        const target=result.target
+        const qualityTotal=result.reliable ? result.total.value : null
         const spend=summarize(visibleMonths.filter(m=>months[m].spend!=null),m=>months[m].spend)
         const attended=summarize(rows,r=>r.events?.attended)
         kpis.append(card('Всего заявок', show(total), false),
@@ -497,13 +493,13 @@
         showMarketing()
         if (data.unplaced) body.append(fold(UNPLACED,unplacedPanel(data.unplaced,from.value,to.value)))
       } else if (mode==='sales') {
-        const reached=summarize(rows,r=>reach.transferred.reduce((s,k)=>s+(r.statuses[k]??0),0))
+        const reached=summarize(rows,r=>reachedCount(r,'transferred'))
         kpis.append(card('Всего заявок', show(total), false),
           card('Проведено интервью', show(stats.interviewed), false),
           card('Передано в коммерцию', show(stats.transferred), true),
           card('Резиденты', show(stats.resident), false),
           card('Инвесторы', show(stats.investor), false),
-          card('Дошли до коммерции', share(reached.value||0,total.value), false))
+          card('Дошли до коммерции', reached.partial || reached.value == null ? '—' : share(reached.value,total.value), false))
         const dynamics=el('div','vcg-charts')
         dynamics.append(chart(items,'transferred','Передано в коммерцию по периодам'), chart(items,'interviewed','Проведено интервью по периодам'))
         body.append(dynamics, fold('Заявки по периодам',detail(items, group.value)))
