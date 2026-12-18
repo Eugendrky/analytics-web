@@ -40,7 +40,9 @@
     const tbody = el('tbody')
     for (const row of section.rows) {
       const tr = el('tr')
-      tr.append(el('th', null, row.label))
+      const name = el('th', null, row.label)
+      if (row.source) { name.title = 'Источник: ' + row.source; name.append(el('span', 'row-source', row.source)) }
+      tr.append(name)
       for (const c of row.cells) tr.append(el('td', null, c))
       tbody.append(tr)
     }
@@ -52,16 +54,22 @@
     const panel = el('article', 'panel table-section')
     panel.append(el('h2', null, s.title))
     if (s.kind === 'summary') {
-      panel.append(el('p', 'muted', 'Сводка за ' + s.period))
-      const row = el('div', 'kpis')
-      for (const c of s.cards) {
-        const card = el('div', 'kpi')
-        card.append(el('div', 'kpi-label', c.label), el('div', 'kpi-value', c.display))
-        row.append(card)
+      panel.append(el('p', 'muted', s.source ? 'Из «' + s.source + '»' : 'Сводка за ' + s.period))
+      // Cards of one report grouped by meaning (Маркетинг, Продажи…), in the report's own order.
+      const groups = [...new Set(s.cards.map(c => c.group || ''))]
+      for (const group of groups) {
+        if (group && groups.length > 1) panel.append(el('h3', null, group))
+        const row = el('div', 'kpis')
+        for (const c of s.cards.filter(c => (c.group || '') === group)) {
+          const card = el('div', 'kpi')
+          card.append(el('div', 'kpi-label', c.label), el('div', 'kpi-value', c.display))
+          row.append(card)
+        }
+        panel.append(row)
       }
-      panel.append(row)
     } else {
-      panel.append(el('p', 'muted', s.kind === 'events' ? 'По строке на дату из таблицы' : 'По месяцам, как в таблице'), grid(s))
+      const how = s.kind === 'events' ? 'По строке на мероприятие' + (s.source ? ' · из «' + s.source + '»' : '') : s.kind === 'periods' ? 'Последние периоды CRM' : 'По месяцам'
+      panel.append(el('p', 'muted', how), grid(s))
       if (s.trend) { panel.append(el('h3', null, s.trend.title + ' по месяцам'), trend(s.trend.items)) }
     }
     return panel
@@ -70,7 +78,7 @@
     container.replaceChildren()
     if (!data?.widgets?.length && !data?.sections?.length) return
     const head = el('div', 'panel')
-    head.append(el('h2', null, data.title), el('p', 'muted', data.sections?.length ? 'Разделы — по таблицам и листам, из которых взяты данные; показатели разных таблиц не смешиваются' : (data.saved ? 'План собран командой /dashboard в боте' : 'План по умолчанию: изменить можно командой /dashboard в боте') +
+    head.append(el('h2', null, data.title), el('p', 'muted', data.sections?.length ? 'Разделы по смыслу: сводка, маркетинг, продажи, мероприятия, аудитория; дубли учтены один раз, ответы на вопросы бота применены' : (data.saved ? 'План собран командой /dashboard в боте' : 'План по умолчанию: изменить можно командой /dashboard в боте') +
       ' · ' + day(data.from) + ' – ' + day(data.to) + ' · цифры считаются по каталогу показателей проекта'))
     if (data.movedFrom) head.append(el('p', 'muted', 'За выбранный период данных нет — показаны месяцы, за которые есть данные в таблицах.'))
     container.append(head)
