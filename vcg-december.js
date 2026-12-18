@@ -23,7 +23,7 @@
   const share = (part, whole) => whole ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(100 * part / whole) + '%' : '—'
   const day = date => date.slice(8) + '.' + date.slice(5, 7)
   const addDays = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
-  const { summarize, reportQuality } = typeof module !== 'undefined' ? require('./report-quality') : root.ReportQuality
+  const { summarize, reportQuality, windowRows } = typeof module !== 'undefined' ? require('./report-quality') : root.ReportQuality
   const show = item => fmt(item?.value)
   const eventNames = { registered: 'Зарегистрировались', attended: 'Посетили' }
   // Known keys keep the site's wording; a row the bot found in the tables keeps its own name.
@@ -417,7 +417,8 @@
             mode==='marketing'?['Расходы','Заявки и стоимость','Мероприятия','Переходы и посещения','Другие показатели']:null)))
         }
       }
-      const rows=all.filter(r=>r.date>=from.value && (r.end||r.date)<=to.value)
+      const period=windowRows(all,from.value,to.value)
+      const rows=period.rows
       const cuts=all.filter(r=>r.end && r.date<=to.value && r.end>=from.value && !rows.includes(r))
       if (cuts.length) body.append(el('p','vcg-small','Не включены неполные интервалы CRM: '+cuts.map(r=>day(r.date)+'–'+day(r.end)).join(', ')+'.'))
       if (!rows.length) {
@@ -427,8 +428,8 @@
       }
       if (rows.some(r=>r.end) && group.value==='day') body.append(el('p','vcg-small','Для части периодов в таблице есть только интервалы, без разбивки по дням.'))
       if(from.value<all[0].date) body.append(el('p','vcg-small','Данные CRM с '+day(all[0].date)+'.'))
-      const total = summarize(rows, r => r.leads)
-      const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, summarize(rows, r => r.statuses[key])]))
+      const total = period.leads
+      const stats = Object.fromEntries(Object.keys(statuses).map(key => [key, period.status(key)]))
       const kpis = el('div', 'vcg-kpis')
       if (mode==='all') kpis.append(card('Всего заявок', show(total), false),
         card('Анкета заполнена', show(stats.questionnaire), false),
@@ -440,8 +441,7 @@
       if (diff.length) warnings.push('Сумма по этапам отличается от числа заявок: ' + diff.map(r => day(r.date)).join(', ') + '.')
       if (Object.values(stats).some(v => v.partial)) warnings.push('Часть ячеек статусов не заполнена: сумма только по известным значениям.')
       if (rows.some(r => Object.values(r.sources).some(v => v == null) || Object.values(r.sources).reduce((a,v) => a+(v ?? 0), 0) !== r.leads)) warnings.push('Разбивка по источникам неполная или не совпадает с итогом.')
-      const coverage = Math.round((Date.parse(to.value)-Date.parse(from.value))/86400000)+1
-      if (rows.reduce((n,r)=>n+1+(r.end?(Date.parse(r.end)-Date.parse(r.date))/86400000:0),0) !== coverage) warnings.push('Есть дни без данных; отсутствующие дни не считаются нулями.')
+      if (!period.full) warnings.push('Есть дни без данных; отсутствующие дни не считаются нулями.')
       const items = groups(rows, group.value)
       const grid = el('div', 'vcg-charts')
       if (mode==='sales') grid.append(funnelPanel(rows, total.value), barPanel('Сейчас на этапе', rows, statuses, (r,k) => r.statuses[k], total.value))
