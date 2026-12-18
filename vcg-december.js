@@ -317,13 +317,11 @@
     }
     return panel
   }
+  // Keep the user's choice, not the previous maximum date or a shifting option index.
+  const selections = new WeakMap()
   function render(container, data) {
     if (!container) return
-    const previous = {
-      from: container.querySelector('[data-vcg-from]')?.value,
-      to: container.querySelector('[data-vcg-to]')?.value,
-      group: container.querySelector('[data-vcg-group]')?.value,
-    }
+    const previous = selections.get(container) || { key:'all' }
     container.replaceChildren()
     if (!data?.rows?.length) return
     const all=[...(data.periods || []),...data.rows].sort((a,b)=>a.date.localeCompare(b.date))
@@ -369,27 +367,34 @@
     group.value = previous.group || 'month'
     const preset=el('select')
     const ranges=new Map()
-    function add(label,a,b,unit) {
+    function add(label,a,b,unit,key) {
       const opt=el('option',null,label)
       opt.value=String(ranges.size)
-      ranges.set(opt.value,[a,b,unit]); preset.append(opt)
+      ranges.set(opt.value,[a,b,unit,key]); preset.append(opt)
     }
-    add('Свой период')
-    add('Вся CRM',all[0].date,last,'month')
+    add('Свой период',null,null,null,'custom')
+    add('Вся CRM',all[0].date,last,'month','all')
     for (const m of [...new Set([...Object.keys(months),...all.map(r=>r.date.slice(0,7))])].sort().reverse()) {
       const end=new Date(Date.UTC(+m.slice(0,4),Number(m.slice(5)),0)).toISOString().slice(0,10)
-      add(monthName(m),m+'-01',end>last?last:end,'week')
+      add(monthName(m),m+'-01',end>last?last:end,'week','month:'+m)
     }
     const weeks=new Map()
     for (const r of all) {
       const key=r.end?r.date:addDays(r.date,-((new Date(r.date).getUTCDay()+6)%7))
       weeks.set(key,[weeks.get(key)?.[0]||r.date,r.end||r.date])
     }
-    for (const [a,b] of [...weeks.values()].reverse()) add(day(a)+'–'+day(b),a,b,'week')
-    preset.value=previous.from?'0':'1'
+    for (const [a,b] of [...weeks.values()].reverse()) add(day(a)+'–'+day(b),a,b,'week','week:'+a)
+    preset.value=[...ranges].find(([,range])=>range[3]===previous.key)?.[0] || '0'
+    function remember() {
+      selections.set(container,{ key:ranges.get(preset.value)[3], from:from.value, to:to.value, group:group.value })
+    }
+    const [start,finish]=ranges.get(preset.value)
+    if (start) { from.value=start; to.value=finish }
+    remember()
     preset.addEventListener('change',()=>{
       const [a,b,u]=ranges.get(preset.value)
-      if (a) {from.value=a;to.value=b;group.value=u;refresh()}
+      if (a) {from.value=a;to.value=b;group.value=u}
+      remember();refresh()
     })
     controls.append(field('Период',preset),field('С', from), field('По', to), field('Группировка', group))
     const body = el('div', 'vcg-body')
@@ -523,7 +528,8 @@
       ]) notes.append(el('p', 'vcg-small', line))
       body.append(fold('Примечания', notes))
     }
-    for (const node of [from, to, group]) node.addEventListener('change', ()=>{preset.value='0';refresh()})
+    for (const node of [from, to]) node.addEventListener('change', ()=>{preset.value='0';remember();refresh()})
+    group.addEventListener('change',()=>{remember();refresh()})
     refresh()
   }
   const exported = { render, summarize, groups, change }

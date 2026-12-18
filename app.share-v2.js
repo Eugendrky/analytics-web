@@ -514,12 +514,12 @@
     if (result.status === 'updated') {
       const c = result.counts || {}
       const parts = [c.periods && 'новых периодов: ' + c.periods, c.changed && 'изменено значений: ' + c.changed, c.filled && 'заполнено пустых: ' + c.filled,
+        c.cleared && 'удалено значений или периодов: ' + c.cleared,
         result.added?.length && 'новые показатели: ' + result.added.join(', ')].filter(Boolean)
       return 'Обновлено' + (parts.length ? ' — ' + parts.join(', ') : '') + '.'
     }
     if (result.status === 'unchanged') return 'Изменений в таблицах нет.'
-    if (result.status === 'refused') return 'Не сохранено: в таблицах пропали данные, которые уже есть в отчёте (' + (result.lost || []).join(', ') + '). Если так задумано, подтвердите через /vcg или /sheets в боте.'
-    if (result.status === 'unreadable') return 'Не удалось прочитать таблицы. Проверьте, что они открыты по ссылке на просмотр.'
+    if (result.status === 'unreadable') return 'Не удалось прочитать таблицы. Сохранена предыдущая версия.'
     if (result.status === 'no_tables') return 'К проекту не привязаны таблицы: привяжите их командой /sheets в боте.'
     return 'Таблицы уже обновляются. Попробуйте через минуту.'
   }
