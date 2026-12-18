@@ -29,11 +29,48 @@
     }
     return box
   }
+  // A table section: rows of a sheet as they are (months × metrics, or events × metrics).
+  function grid(section) {
+    const wrap = el('div', 'table-scroll')
+    const table = el('table', 'data-table')
+    const head = el('tr')
+    head.append(el('th', null, section.kind === 'events' ? 'Дата' : 'Показатель'))
+    for (const c of section.columns) head.append(el('th', null, c))
+    const thead = el('thead'); thead.append(head)
+    const tbody = el('tbody')
+    for (const row of section.rows) {
+      const tr = el('tr')
+      tr.append(el('th', null, row.label))
+      for (const c of row.cells) tr.append(el('td', null, c))
+      tbody.append(tr)
+    }
+    table.append(thead, tbody)
+    wrap.append(table)
+    return wrap
+  }
+  function section(s) {
+    const panel = el('article', 'panel table-section')
+    panel.append(el('h2', null, s.title))
+    if (s.kind === 'summary') {
+      panel.append(el('p', 'muted', 'Сводка за ' + s.period))
+      const row = el('div', 'kpis')
+      for (const c of s.cards) {
+        const card = el('div', 'kpi')
+        card.append(el('div', 'kpi-label', c.label), el('div', 'kpi-value', c.display))
+        row.append(card)
+      }
+      panel.append(row)
+    } else {
+      panel.append(el('p', 'muted', s.kind === 'events' ? 'По строке на дату из таблицы' : 'По месяцам, как в таблице'), grid(s))
+      if (s.trend) { panel.append(el('h3', null, s.trend.title + ' по месяцам'), trend(s.trend.items)) }
+    }
+    return panel
+  }
   function render(container, data) {
     container.replaceChildren()
-    if (!data?.widgets?.length) return
+    if (!data?.widgets?.length && !data?.sections?.length) return
     const head = el('div', 'panel')
-    head.append(el('h2', null, data.title), el('p', 'muted', (data.saved ? 'План собран командой /dashboard в боте' : 'План по умолчанию: изменить можно командой /dashboard в боте') +
+    head.append(el('h2', null, data.title), el('p', 'muted', data.sections?.length ? 'Разделы — по таблицам и листам, из которых взяты данные; показатели разных таблиц не смешиваются' : (data.saved ? 'План собран командой /dashboard в боте' : 'План по умолчанию: изменить можно командой /dashboard в боте') +
       ' · ' + day(data.from) + ' – ' + day(data.to) + ' · цифры считаются по каталогу показателей проекта'))
     if (data.movedFrom) head.append(el('p', 'muted', 'За выбранный период данных нет — показаны месяцы, за которые есть данные в таблицах.'))
     container.append(head)
@@ -54,6 +91,15 @@
     for (const w of data.widgets.filter(w => w.type !== 'kpi')) {
       const panel = el('article', 'panel')
       panel.append(el('h2', null, w.title), w.type === 'trend' ? trend(w.items) : bars(w.items))
+      container.append(panel)
+    }
+    for (const s of data.sections || []) container.append(section(s))
+    if (data.notes?.length) {
+      const panel = el('article', 'panel')
+      panel.append(el('h2', null, 'Примечания'))
+      const list = el('ul')
+      for (const n of data.notes) list.append(el('li', null, n))
+      panel.append(list)
       container.append(panel)
     }
   }

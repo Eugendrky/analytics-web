@@ -392,3 +392,10 @@ main { max-width: 1440px; margin: 0 auto; padding: 24px; }
 .vcg-insights .actions { background: var(--surface-2); border-radius: 14px; padding: 4px 14px 10px; margin-top: 10px; }
 .funnel-row { grid-template-columns: minmax(130px, 1fr) minmax(40px, 1.35fr) minmax(30px,auto) minmax(110px,auto); }
 .funnel-conv { color: var(--muted); font-size: 12px; text-align: right; }
+
+/* «Дашборд бота» by table sections: a section per table, sheet and block. */
+.table-section h3 { margin: 18px 0 6px; font-size: 15px; }
+.table-section .data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.table-section .data-table th, .table-section .data-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.table-section .data-table th:first-child, .table-section .data-table tbody th { text-align: left; white-space: normal; min-width: 180px; font-weight: 600; }
+.table-section .data-table thead th { color: var(--muted); font-weight: 600; font-size: 13px; }
